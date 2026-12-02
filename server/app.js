@@ -6,6 +6,9 @@ const rateLimit = require('express-rate-limit');
 const pool = require('./config/db');
 
 const app = express();
+const path = require('path');
+
+app.use(express.static(path.join(__dirname, '../client/dist')));
 app.use(helmet());
 app.use(express.json({ limit: '50kb' }));
 
@@ -29,6 +32,9 @@ app.use((req, res, next) => {
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 30 }), require('./routes/auth'));
 app.use('/api/posts', require('./routes/posts'));
 app.use('/api/admin', require('./routes/admin'));
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, '../client/dist/index.html'));
+});
 
 app.use((err, req, res, next) => {
   console.error(err.message); // never log post authors or request bodies
