@@ -6,20 +6,41 @@ function Composer({ onPosted }) {
   const [content, setContent] = useState('');
   const [type, setType] = useState('text');
   const [anonymous, setAnonymous] = useState(false);
+  const [options, setOptions] = useState(['', '']);
   const [err, setErr] = useState('');
+  const validOptions = options.map((o) => o.trim()).filter(Boolean);
+  const canPost = !!content.trim() && (type !== 'poll' || validOptions.length >= 2);
+  const updateOption = (idx, val) => setOptions((opts) => opts.map((o, i) => (i === idx ? val : o)));
+  const addOption = () => setOptions((opts) => (opts.length < 4 ? [...opts, ''] : opts));
+  const removeOption = (idx) => setOptions((opts) => (opts.length > 2 ? opts.filter((_, i) => i !== idx) : opts));
   const submit = async (e) => {
     e.preventDefault(); setErr('');
-    try { await api.post('/posts', { content, type, anonymous }); setContent(''); onPosted(); } catch (x) { setErr(x.message); }
+    try {
+      const payload = type === 'poll' ? { content, type, anonymous, options: validOptions } : { content, type, anonymous };
+      await api.post('/posts', payload);
+      setContent(''); setOptions(['', '']); onPosted();
+    } catch (x) { setErr(x.message); }
   };
   return (
     <form className="card composer" onSubmit={submit}>
-      <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="What's happening on campus?" maxLength={2000} rows={3} />
+      <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder={type === 'poll' ? 'Ask a poll question...' : "What's happening on campus?"} maxLength={2000} rows={3} />
+      {type === 'poll' && (
+        <div className="poll-inputs">
+          {options.map((opt, idx) => (
+            <div className="row" key={idx}>
+              <input value={opt} onChange={(e) => updateOption(idx, e.target.value)} placeholder={`Option ${idx + 1}`} aria-label={`Option ${idx + 1}`} maxLength={120} />
+              {idx >= 2 && <button type="button" className="btn btn-ghost small" onClick={() => removeOption(idx)} aria-label={`Remove option ${idx + 1}`}>Remove</button>}
+            </div>
+          ))}
+          {options.length < 4 && <button type="button" className="btn btn-ghost small" onClick={addOption}>+ Add option</button>}
+        </div>
+      )}
       <div className="row">
         <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Post type">
-          <option value="text">Post</option><option value="question">Question</option><option value="discussion">Discussion</option>
+          <option value="text">Post</option><option value="question">Question</option><option value="discussion">Discussion</option><option value="poll">Poll</option>
         </select>
         <label className="check"><input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} />Post anonymously</label>
-        <span className="grow" /><button className="btn" disabled={!content.trim()}>Post</button>
+        <span className="grow" /><button className="btn" disabled={!canPost}>Post</button>
       </div>
       {anonymous && <p className="muted small">Other students won't see your name. Moderators can review reported posts.</p>}
       {err && <p className="error" role="alert">{err}</p>}

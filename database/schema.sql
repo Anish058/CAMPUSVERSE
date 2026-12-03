@@ -32,7 +32,7 @@ CREATE TABLE student_verifications (
 CREATE TABLE posts (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   author_id INT UNSIGNED NOT NULL,
-  type ENUM('text','question','discussion','announcement') NOT NULL DEFAULT 'text',
+  type ENUM('text','question','discussion','announcement','poll') NOT NULL DEFAULT 'text',
   content TEXT NOT NULL,
   is_anonymous BOOLEAN NOT NULL DEFAULT 0,
   is_deleted BOOLEAN NOT NULL DEFAULT 0,
@@ -40,6 +40,26 @@ CREATE TABLE posts (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE,
   INDEX idx_feed (is_deleted, id)
+);
+
+CREATE TABLE poll_options (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  post_id INT UNSIGNED NOT NULL,
+  option_text VARCHAR(120) NOT NULL,
+  position TINYINT UNSIGNED NOT NULL,
+  FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+  INDEX idx_poll_options_post (post_id, position)
+);
+
+CREATE TABLE poll_votes (
+  post_id INT UNSIGNED NOT NULL,
+  option_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (post_id, user_id),
+  FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+  FOREIGN KEY (option_id) REFERENCES poll_options(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE comments (

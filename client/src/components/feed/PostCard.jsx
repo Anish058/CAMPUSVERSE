@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Heart, MessageCircle, Flag, Trash2, EyeOff } from 'lucide-react';
 import { api } from '../../services/api.js';
 
@@ -7,13 +7,30 @@ const CATEGORIES = ['harassment', 'bullying', 'spam', 'inappropriate', 'imperson
 export default function PostCard({ post, onChange }) {
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likes);
+  const [pollOptions, setPollOptions] = useState(post.poll_options || []);
+  const [votedOptionId, setVotedOptionId] = useState(post.user_voted_option_id ?? null);
+  const [voting, setVoting] = useState(false);
   const [open, setOpen] = useState(false);
   const [comments, setComments] = useState([]);
   const [text, setText] = useState('');
   const [anon, setAnon] = useState(false);
   const [note, setNote] = useState('');
 
+  useEffect(() => {
+    setPollOptions(post.poll_options || []);
+    setVotedOptionId(post.user_voted_option_id ?? null);
+  }, [post.poll_options, post.user_voted_option_id]);
+
   const like = async () => { const r = await api.post(`/posts/${post.id}/like`); setLiked(r.liked); setLikes(likes + (r.liked ? 1 : -1)); };
+  const vote = async (optionId) => {
+    if (voting || optionId === votedOptionId) return;
+    setVoting(true); setNote('');
+    try {
+      const r = await api.post(`/posts/${post.id}/vote`, { optionId });
+      setPollOptions(r.poll_options); setVotedOptionId(r.user_voted_option_id);
+    } catch (x) { setNote(x.message); }
+    finally { setVoting(false); }
+  };
   const loadComments = () => api.get(`/posts/${post.id}/comments`).then((d) => setComments(d.comments));
   const toggle = () => { if (!open) loadComments(); setOpen(!open); };
   const send = async (e) => { e.preventDefault(); if (!text.trim()) return; await api.post(`/posts/${post.id}/comments`, { content: text, anonymous: anon }); setText(''); loadComments(); };
@@ -24,6 +41,9 @@ export default function PostCard({ post, onChange }) {
     try { await api.post(`/posts/${post.id}/report`, { category: category.trim() }); setNote('Report sent. Thank you.'); } catch (x) { setNote(x.message); }
   };
 
+  const totalVotes = pollOptions.reduce((sum, o) => sum + o.vote_count, 0);
+  const hasVoted = votedOptionId != null;
+
   return (
     <article className="card post">
       <header>
@@ -33,6 +53,25 @@ export default function PostCard({ post, onChange }) {
         {post.type !== 'text' && <span className="tag">{post.type}</span>}
       </header>
       <p className="body">{post.content}</p>
+      {post.type === 'poll' && pollOptions.length > 0 && (
+        <div className="poll" role="group" aria-label="Poll options">
+          {pollOptions.map((opt) => {
+            const pct = totalVotes > 0 ? Math.round((opt.vote_count / totalVotes) * 100) : 0;
+            const selected = opt.id === votedOptionId;
+            return (
+              <button key={opt.id} type="button"
+                className={'poll-opt' + (hasVoted ? ' voted' : '') + (selected ? ' selected' : '')}
+                onClick={() => vote(opt.id)} disabled={voting} aria-pressed={selected}>
+                <span className="poll-bar" style={{ width: hasVoted ? `${pct}%` : '0%' }} aria-hidden />
+                <span className="poll-radio" aria-hidden />
+                <span className="poll-label">{opt.option_text}</span>
+                {hasVoted && <span className="poll-stat small">{pct}% ({opt.vote_count})</span>}
+              </button>
+            );
+          })}
+          {hasVoted && <div className="muted small">{totalVotes} {totalVotes === 1 ? 'vote' : 'votes'}</div>}
+        </div>
+      )}
       <footer>
         <button className={liked ? 'act on' : 'act'} onClick={like} aria-pressed={liked}><Heart size={18} />{likes}</button>
         <button className="act" onClick={toggle}><MessageCircle size={18} />{post.comments}</button>

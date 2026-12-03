@@ -7,9 +7,26 @@ const ADJ = ['Quiet', 'Curious', 'Sleepy', 'Brave', 'Sunny', 'Midnight', 'Gentle
 const ANI = ['Panda', 'Fox', 'Owl', 'Otter', 'Yak', 'Lynx', 'Heron', 'Gecko'];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-async function aliasFor(postId, userId) {
-  await pool.query('INSERT IGNORE INTO anonymous_aliases (post_id, user_id, alias) VALUES (?,?,?)',
+async function aliasFor(postId, userId, db = pool) {
+  await db.query('INSERT IGNORE INTO anonymous_aliases (post_id, user_id, alias) VALUES (?,?,?)',
     [postId, userId, `${pick(ADJ)} ${pick(ANI)} ${Math.floor(Math.random() * 90 + 10)}`]);
+}
+
+async function getPollOptions(postIds) {
+  const byPost = new Map();
+  if (!postIds.length) return byPost;
+  const [rows] = await pool.query(
+    `SELECT o.id, o.post_id, o.option_text, COUNT(v.user_id) AS vote_count
+     FROM poll_options o
+     LEFT JOIN poll_votes v ON v.option_id = o.id
+     WHERE o.post_id IN (?)
+     GROUP BY o.id, o.post_id, o.option_text, o.position
+     ORDER BY o.post_id, o.position, o.id`, [postIds]);
+  for (const r of rows) {
+    if (!byPost.has(r.post_id)) byPost.set(r.post_id, []);
+    byPost.get(r.post_id).push({ id: r.id, option_text: r.option_text, vote_count: Number(r.vote_count) });
+  }
+  return byPost;
 }
 
 // The ONLY place an author becomes public: anonymous rows never expose name, username or id.
@@ -31,20 +48,63 @@ router.get('/', async (req, res, next) => {
        FROM posts p JOIN users u ON u.id = p.author_id
        LEFT JOIN anonymous_aliases a ON a.post_id = p.id AND a.user_id = p.author_id
        WHERE p.is_deleted = 0 AND p.id < ? ORDER BY p.id DESC LIMIT 10`, [req.user.id, before]);
-    res.json({ posts: rows.map((r) => shape(r, req.user.id)), next: rows.length === 10 ? rows[9].id : null });
+    const pollIds = rows.filter((r) => r.type === 'poll').map((r) => r.id);
+    const optionsByPost = await getPollOptions(pollIds);
+    const userVotes = new Map();
+    if (pollIds.length) {
+      const [voteRows] = await pool.query(
+        'SELECT post_id, option_id FROM poll_votes WHERE user_id = ? AND post_id IN (?)',
+        [req.user.id, pollIds]);
+      for (const v of voteRows) userVotes.set(v.post_id, v.option_id);
+    }
+    const posts = rows.map((r) => {
+      const base = shape(r, req.user.id);
+      if (r.type === 'poll') {
+        base.poll_options = optionsByPost.get(r.id) || [];
+        base.user_voted_option_id = userVotes.get(r.id) ?? null;
+      }
+      return base;
+    });
+    res.json({ posts, next: rows.length === 10 ? rows[9].id : null });
   } catch (e) { next(e); }
 });
 
 router.post('/', async (req, res, next) => {
   try {
-    const { content, type = 'text', anonymous = false } = req.body;
+    const { content, type = 'text', anonymous = false, options } = req.body;
     if (!content?.trim() || content.length > 2000) return res.status(400).json({ error: 'Write 1-2000 characters.' });
-    if (!['text', 'question', 'discussion', 'announcement'].includes(type)) return res.status(400).json({ error: 'Bad post type.' });
+    if (!['text', 'question', 'discussion', 'announcement', 'poll'].includes(type)) return res.status(400).json({ error: 'Bad post type.' });
     if (type === 'announcement' && req.user.role === 'student') return res.status(403).json({ error: 'Only staff can post announcements.' });
-    const [r] = await pool.query('INSERT INTO posts (author_id, type, content, is_anonymous) VALUES (?,?,?,?)',
-      [req.user.id, type, content.trim(), anonymous ? 1 : 0]);
-    if (anonymous) await aliasFor(r.insertId, req.user.id);
-    res.status(201).json({ id: r.insertId });
+
+    let cleanOptions = [];
+    if (type === 'poll') {
+      if (!Array.isArray(options) || options.length < 2 || options.length > 4) {
+        return res.status(400).json({ error: 'Polls must have 2 to 4 options.' });
+      }
+      cleanOptions = options.map((o) => (typeof o === 'string' ? o.trim() : ''));
+      if (cleanOptions.some((o) => !o || o.length > 120)) {
+        return res.status(400).json({ error: 'Each poll option must be 1-120 characters.' });
+      }
+    }
+
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [r] = await conn.query('INSERT INTO posts (author_id, type, content, is_anonymous) VALUES (?,?,?,?)',
+        [req.user.id, type, content.trim(), anonymous ? 1 : 0]);
+      if (anonymous) await aliasFor(r.insertId, req.user.id, conn);
+      if (type === 'poll') {
+        const values = cleanOptions.map((text, idx) => [r.insertId, text, idx]);
+        await conn.query('INSERT INTO poll_options (post_id, option_text, position) VALUES ?', [values]);
+      }
+      await conn.commit();
+      res.status(201).json({ id: r.insertId });
+    } catch (e) {
+      await conn.rollback().catch(() => {});
+      throw e;
+    } finally {
+      conn.release();
+    }
   } catch (e) { next(e); }
 });
 
@@ -61,6 +121,28 @@ router.delete('/:id', async (req, res, next) => {
   try {
     const [r] = await pool.query('UPDATE posts SET is_deleted = 1 WHERE id = ? AND author_id = ?', [req.params.id, req.user.id]);
     r.affectedRows ? res.json({ ok: true }) : res.status(404).json({ error: 'Post not found.' });
+  } catch (e) { next(e); }
+});
+
+router.post('/:id/vote', async (req, res, next) => {
+  try {
+    const postId = Number(req.params.id);
+    const optionId = Number(req.body.optionId);
+    if (!Number.isInteger(postId) || postId <= 0 || !Number.isInteger(optionId) || optionId <= 0) {
+      return res.status(400).json({ error: 'Invalid poll or option.' });
+    }
+    const [[post]] = await pool.query('SELECT id, type FROM posts WHERE id = ? AND is_deleted = 0', [postId]);
+    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    if (post.type !== 'poll') return res.status(400).json({ error: 'Post is not a poll.' });
+
+    const [[opt]] = await pool.query('SELECT id FROM poll_options WHERE id = ? AND post_id = ?', [optionId, postId]);
+    if (!opt) return res.status(400).json({ error: 'Option does not belong to this poll.' });
+
+    await pool.query(
+      'INSERT INTO poll_votes (post_id, option_id, user_id) VALUES (?,?,?) ON DUPLICATE KEY UPDATE option_id = ?',
+      [postId, optionId, req.user.id, optionId]);
+    const optionsByPost = await getPollOptions([postId]);
+    res.json({ poll_options: optionsByPost.get(postId) || [], user_voted_option_id: optionId });
   } catch (e) { next(e); }
 });
 
