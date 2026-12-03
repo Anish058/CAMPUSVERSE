@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import PostCard from '../components/feed/PostCard.jsx';
@@ -19,6 +20,7 @@ function Composer({ onPosted, user }) {
 
   const displayName = anonymous ? 'Anonymous' : (user?.fullName || user?.username || 'Student');
   const avatarLetter = anonymous ? '?' : displayName.charAt(0).toUpperCase();
+  const composerAvatar = user?.avatarUrl || user?.avatar_url || '';
 
   const submit = async (e) => {
     e.preventDefault();
@@ -40,8 +42,8 @@ function Composer({ onPosted, user }) {
     <form className="card composer" onSubmit={submit}>
       <div className="composer-top">
         <div className={`composer-avatar ${anonymous ? 'is-anon' : ''}`}>
-          {!anonymous && user?.avatarUrl ? (
-            <img src={user.avatarUrl} alt={displayName} />
+          {!anonymous && composerAvatar ? (
+            <img src={composerAvatar} alt={displayName} />
           ) : (
             avatarLetter
           )}
@@ -163,6 +165,7 @@ function CampusWidgets({ postCount }) {
 
 export default function Home() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [posts, setPosts] = useState([]);
   const [next, setNext] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -178,6 +181,11 @@ export default function Home() {
     load();
   }, []);
 
+  const handleSelectUser = (author) => {
+    if (!author) return;
+    navigate('/profile', { state: { viewedUser: author } });
+  };
+
   return (
     <div className="dashboard-grid">
       <div className="feed-column">
@@ -191,7 +199,12 @@ export default function Home() {
           </div>
         )}
         {posts.map((p) => (
-          <PostCard key={p.id} post={p} onChange={() => load()} />
+          <PostCard
+            key={p.id}
+            post={p}
+            onChange={() => load()}
+            onSelectUser={handleSelectUser}
+          />
         ))}
         {next && (
           <button className="btn btn-ghost" onClick={() => load(next)}>

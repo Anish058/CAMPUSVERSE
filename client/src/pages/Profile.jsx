@@ -41,6 +41,25 @@ async function compressAvatarToJpeg(file) {
     return dataUrl;
 }
 
+function getStoredUser() {
+    for (const key of ['user', 'currentUser', 'authUser']) {
+        try {
+            const raw = localStorage.getItem(key);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && (parsed.name || parsed.username || parsed.id)) return parsed;
+            }
+        } catch {
+            // ignore invalid JSON
+        }
+    }
+    return null;
+}
+
+function getUserAvatar(u, fallback = '') {
+    return fallback || u?.avatarUrl || u?.avatar_url || '';
+}
+
 function getRankInfo(xp = 0) {
     const current = [...RANKS].reverse().find((r) => xp >= r.minXp) || RANKS[0];
     const span = Math.max(1, current.nextXp - current.minXp);
@@ -56,15 +75,17 @@ export default function Profile({
     avatarUrl: propAvatarUrl,
     onAvatarChange,
 }) {
-    const targetUser = viewedUser || currentUser;
+    const resolvedCurrentUser = currentUser || getStoredUser();
+    const targetUser = viewedUser || resolvedCurrentUser;
+
     const isOwnProfile =
         !viewedUser ||
-        (currentUser?.username && viewedUser.username === currentUser.username) ||
-        (currentUser?.id && viewedUser.id === currentUser.id);
+        (resolvedCurrentUser?.username && viewedUser.username === resolvedCurrentUser.username) ||
+        (resolvedCurrentUser?.id && viewedUser.id === resolvedCurrentUser.id);
 
     const [profile, setProfile] = useState(targetUser || null);
     const [avatarUrl, setAvatarUrl] = useState(
-        isOwnProfile ? (propAvatarUrl || targetUser?.avatarUrl || '') : (targetUser?.avatarUrl || '')
+        getUserAvatar(targetUser, isOwnProfile ? propAvatarUrl : '')
     );
     const [posts, setPosts] = useState([]);
     const [status, setStatus] = useState(STATUS_PRESETS[0]);
@@ -80,22 +101,24 @@ export default function Profile({
     const [note, setNote] = useState('');
 
     useEffect(() => {
-        const baseUser = targetUser || {
-            id: 'me',
-            name: 'Holyh',
-            username: 'Holyair',
-            avatarUrl: propAvatarUrl || '',
-        };
-        setProfile(baseUser);
-        setAvatarUrl(
-            isOwnProfile ? (propAvatarUrl ?? baseUser.avatarUrl ?? '') : (baseUser.avatarUrl ?? '')
-        );
+        if (!targetUser) {
+            setProfile(null);
+            return;
+        }
+
+        setProfile(targetUser);
         setEditingStatus(false);
         setEditingSpotlight(false);
         setNote('');
 
-        const storageKey = `cv_profile_${baseUser.username || baseUser.id || 'user'}`;
-        const savedMeta = JSON.parse(localStorage.getItem(storageKey) || '{}');
+        const userKey = targetUser.username || targetUser.id || 'user';
+        const resolvedAvatar =
+            getUserAvatar(targetUser, isOwnProfile ? propAvatarUrl : '') ||
+            localStorage.getItem(`cv_avatar_${userKey}`) ||
+            '';
+        setAvatarUrl((prev) => resolvedAvatar || prev);
+
+        const savedMeta = JSON.parse(localStorage.getItem(`cv_profile_${userKey}`) || '{}');
         setStatus(savedMeta.status || STATUS_PRESETS[0]);
         setCohortTag(savedMeta.cohortTag || 'IT · YEAR 2');
         setSpotlightText(savedMeta.spotlightText || 'Looking for study crew before exams — drop a ping!');
@@ -107,26 +130,26 @@ export default function Profile({
                 const list = d.posts || [];
                 const userPosts = list.filter((p) => {
                     if (p.anonymous) return false;
-                    if (baseUser.username && p.author?.username) {
-                        return p.author.username === baseUser.username;
+                    if (targetUser.username && p.author?.username) {
+                        return p.author.username === targetUser.username;
                     }
-                    if (baseUser.id && p.author?.id) {
-                        return p.author.id === baseUser.id;
+                    if (targetUser.id && p.author?.id) {
+                        return p.author.id === targetUser.id;
                     }
                     return false;
                 });
                 setPosts(userPosts);
 
-                // Sync avatar from latest post if viewing another user who has no avatarUrl on the passed object
-                if (!isOwnProfile && !baseUser.avatarUrl && userPosts[0]?.author?.avatarUrl) {
-                    setAvatarUrl(userPosts[0].author.avatarUrl);
+                const postAvatar = getUserAvatar(userPosts[0]?.author);
+                if (postAvatar) {
+                    setAvatarUrl((prev) => prev || postAvatar);
                 }
             })
             .catch(() => setPosts([]));
     }, [targetUser, isOwnProfile, propAvatarUrl]);
 
     const persistMeta = (patch) => {
-        const storageKey = `cv_profile_${profile?.username || profile?.id || 'user'}`;
+        const userKey = profile?.username || profile?.id || 'user';
         const next = {
             status,
             cohortTag,
@@ -135,7 +158,7 @@ export default function Profile({
             vouched,
             ...patch,
         };
-        localStorage.setItem(storageKey, JSON.stringify(next));
+        localStorage.setItem(`cv_profile_${userKey}`, JSON.stringify(next));
     };
 
     // Untouched avatar upload & persistence handler
@@ -147,14 +170,16 @@ export default function Profile({
         setNote('');
         try {
             const compressed = await compressAvatarToJpeg(file);
+            const userKey = profile?.username || profile?.id || 'user';
             setAvatarUrl(compressed);
+            localStorage.setItem(`cv_avatar_${userKey}`, compressed);
             await onAvatarChange?.(compressed);
             try {
-                await api.patch('/auth/me', { avatarUrl: compressed });
+                await api.patch('/auth/me', { avatarUrl: compressed, avatar_url: compressed });
             } catch {
                 // Keep local/parent state if backend endpoint differs
             }
-            const updated = { ...profile, avatarUrl: compressed };
+            const updated = { ...profile, avatarUrl: compressed, avatar_url: compressed };
             setProfile(updated);
             onUserUpdate?.(updated);
             setNote('Avatar updated.');
@@ -162,6 +187,7 @@ export default function Profile({
             setNote(err.message || 'Failed to update avatar.');
         } finally {
             setSavingAvatar(false);
+            e.target.value = '';
         }
     };
 
@@ -197,13 +223,14 @@ export default function Profile({
 
     const sendStudyPing = () => {
         setPingSent(true);
-        setNote(`Study ping sent to @${profile?.username || 'student'}!`);
+        setNote(`Study ping sent to @${profile?.username || profile?.name || 'student'}!`);
         setTimeout(() => setPingSent(false), 2500);
     };
 
     if (!profile) return null;
 
-    const activeAvatar = avatarUrl || profile.avatarUrl || '';
+    const displayName = profile.name || profile.username || 'Student';
+    const activeAvatar = avatarUrl || getUserAvatar(profile);
     const pollsCount = posts.filter((p) => p.type === 'poll').length;
     const xp = posts.length * 15 + pollsCount * 10 + vouchesCount * 12;
     const rank = getRankInfo(xp);
@@ -211,7 +238,7 @@ export default function Profile({
     return (
         <section className="profile-page" style={{ maxWidth: 680, margin: '0 auto' }}>
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <h1 style={{ margin: 0 }}>{isOwnProfile ? 'Profile' : `${profile.name}'s Profile`}</h1>
+                <h1 style={{ margin: 0 }}>{isOwnProfile ? 'Profile' : `${displayName}'s Profile`}</h1>
                 {!isOwnProfile && onBackToMyProfile && (
                     <button type="button" className="btn btn-ghost" onClick={onBackToMyProfile}>
                         <ArrowLeft size={15} />
@@ -229,9 +256,13 @@ export default function Profile({
                             style={{ width: 84, height: 84, minWidth: 84, minHeight: 84, borderRadius: 18, fontSize: 28 }}
                         >
                             {activeAvatar ? (
-                                <img src={activeAvatar} alt={profile.name} />
+                                <img
+                                    src={activeAvatar}
+                                    alt={displayName}
+                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                />
                             ) : (
-                                (profile.name || '?')[0].toUpperCase()
+                                displayName[0].toUpperCase()
                             )}
                         </div>
                         {isOwnProfile && (
@@ -264,10 +295,12 @@ export default function Profile({
                     <div style={{ flex: 1, minWidth: 200 }}>
                         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                             <div>
-                                <h2 style={{ margin: 0, fontSize: 22 }}>{profile.name}</h2>
-                                <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-                                    @{profile.username || 'student'}
-                                </div>
+                                <h2 style={{ margin: 0, fontSize: 22 }}>{displayName}</h2>
+                                {profile.username && (
+                                    <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                                        @{profile.username}
+                                    </div>
+                                )}
                             </div>
                             <span className="tag" style={{ background: 'var(--brand-soft)' }}>
                                 {cohortTag}
@@ -441,14 +474,14 @@ export default function Profile({
                     <p className="muted" style={{ margin: 0 }}>
                         {isOwnProfile
                             ? 'No public posts yet. Head to Home to drop your first post or poll!'
-                            : `No public posts from @${profile.username || 'this student'} yet.`}
+                            : `No public posts from ${displayName} yet.`}
                     </p>
                 </div>
             ) : (
                 posts.map((p) => (
                     <article key={p.id} className="card post">
                         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                            <strong>{profile.name}</strong>
+                            <strong>{displayName}</strong>
                             {p.type !== 'text' && <span className="tag">{p.type}</span>}
                         </div>
                         <p className="body" style={{ margin: '6px 0' }}>{p.content}</p>

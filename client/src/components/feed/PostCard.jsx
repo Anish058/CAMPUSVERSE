@@ -4,7 +4,7 @@ import { api } from '../../services/api.js';
 
 const CATEGORIES = ['harassment', 'bullying', 'spam', 'inappropriate', 'impersonation', 'private_info', 'other'];
 
-export default function PostCard({ post, onChange }) {
+export default function PostCard({ post, onChange, onSelectUser }) {
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likes);
   const [pollOptions, setPollOptions] = useState(post.poll_options || []);
@@ -41,23 +41,53 @@ export default function PostCard({ post, onChange }) {
     try { await api.post(`/posts/${post.id}/report`, { category: category.trim() }); setNote('Report sent. Thank you.'); } catch (x) { setNote(x.message); }
   };
 
+  const canOpenProfile = !post.anonymous && Boolean(post.author && (post.author.username || post.author.id || post.author.name));
+  const authorAvatar = post.author?.avatarUrl || post.author?.avatar_url || '';
+  const authorName = post.author?.name || post.author?.username || 'Anonymous';
+  const handleAuthorClick = () => {
+    if (!canOpenProfile || !onSelectUser) return;
+    onSelectUser({
+      ...post.author,
+      avatarUrl: authorAvatar,
+      avatar_url: authorAvatar,
+    });
+  };
+
   const totalVotes = pollOptions.reduce((sum, o) => sum + o.vote_count, 0);
   const hasVoted = votedOptionId != null;
 
   return (
     <article className="card post">
       <header>
-        <div className={'avatar' + (post.anonymous ? ' anon' : '')} aria-hidden>
+        <div
+          className={'avatar' + (post.anonymous ? ' anon' : '')}
+          onClick={canOpenProfile ? handleAuthorClick : undefined}
+          role={canOpenProfile ? 'button' : undefined}
+          tabIndex={canOpenProfile ? 0 : undefined}
+          onKeyDown={canOpenProfile ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleAuthorClick(); } } : undefined}
+          style={canOpenProfile ? { cursor: 'pointer' } : undefined}
+          title={canOpenProfile ? `View ${authorName}'s profile` : undefined}
+          aria-hidden={!canOpenProfile}
+        >
           {post.anonymous ? (
             <EyeOff size={18} />
-          ) : post.author.avatarUrl ? (
-            <img src={post.author.avatarUrl} alt={post.author.name} />
+          ) : authorAvatar ? (
+            <img src={authorAvatar} alt={authorName} />
           ) : (
-            post.author.name[0]
+            authorName[0]
           )}
         </div>
-        <div><strong>{post.author.name}</strong>
-          <div className="muted small">{post.author.username ? '@' + post.author.username + ' · ' : 'Anonymous · '}{new Date(post.createdAt).toLocaleString()}{post.edited && ' · edited'}</div></div>
+        <div
+          onClick={canOpenProfile ? handleAuthorClick : undefined}
+          style={canOpenProfile ? { cursor: 'pointer' } : undefined}
+        >
+          <strong>{authorName}</strong>
+          <div className="muted small">
+            {post.author?.username ? '@' + post.author.username + ' · ' : 'Anonymous · '}
+            {new Date(post.createdAt).toLocaleString()}
+            {post.edited && ' · edited'}
+          </div>
+        </div>
         {post.type !== 'text' && <span className="tag">{post.type}</span>}
       </header>
       <p className="body">{post.content}</p>
@@ -90,18 +120,22 @@ export default function PostCard({ post, onChange }) {
       {note && <p className="muted small">{note}</p>}
       {open && (
         <div className="comments">
-          {comments.map((c) => (
-            <div key={c.id} className="row" style={{ margin: '8px 0', alignItems: 'center' }}>
-              <div className="avatar" style={{ width: 28, height: 28, fontSize: 12, borderRadius: 8 }} aria-hidden>
-                {c.author.avatarUrl ? (
-                  <img src={c.author.avatarUrl} alt={c.author.name} />
-                ) : (
-                  c.author.name[0]
-                )}
+          {comments.map((c) => {
+            const commentAvatar = c.author?.avatarUrl || c.author?.avatar_url || '';
+            const commentName = c.author?.name || c.author?.username || 'Anonymous';
+            return (
+              <div key={c.id} className="row" style={{ margin: '8px 0', alignItems: 'center' }}>
+                <div className="avatar" style={{ width: 28, height: 28, fontSize: 12, borderRadius: 8 }} aria-hidden>
+                  {commentAvatar ? (
+                    <img src={commentAvatar} alt={commentName} />
+                  ) : (
+                    commentName[0]
+                  )}
+                </div>
+                <p style={{ margin: 0, flex: 1 }}><strong>{commentName}</strong> {c.content}</p>
               </div>
-              <p style={{ margin: 0, flex: 1 }}><strong>{c.author.name}</strong> {c.content}</p>
-            </div>
-          ))}
+            );
+          })}
           <form onSubmit={send} className="row">
             <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment" maxLength={1000} />
             <label className="check"><input type="checkbox" checked={anon} onChange={(e) => setAnon(e.target.checked)} />Anonymous</label>
