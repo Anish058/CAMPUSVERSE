@@ -6,6 +6,7 @@ import { Login, Register, Pending } from './pages/Auth.jsx';
 import Home from './pages/Home.jsx';
 import Profile from './pages/Profile.jsx';
 import Admin from './pages/Admin.jsx';
+import Chats from './pages/Chats.jsx';
 
 function Guard({ children, staff }) {
   const { user, loading } = useAuth();
@@ -39,6 +40,7 @@ export default function App() {
       <Route path="/register" element={<Register />} />
       <Route path="/verification-pending" element={<Pending />} />
       <Route path="/home" element={<Guard><Home /></Guard>} />
+      <Route path="/chats" element={<Guard><Chats /></Guard>} />
       <Route path="/profile" element={<Guard><ProfileRoute /></Guard>} />
       <Route path="/admin" element={<Guard staff><Admin /></Guard>} />
       <Route path="*" element={<Navigate to="/" replace />} />

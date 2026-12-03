@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Sparkles, Zap, Award, MessageSquare, Check, Camera, Pin, ArrowLeft } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Sparkles, Zap, Award, MessageSquare, MessageCircle, Check, Camera, Pin, ArrowLeft } from 'lucide-react';
 import { api } from '../services/api.js';
 
 const STATUS_PRESETS = [
@@ -75,6 +76,7 @@ export default function Profile({
     avatarUrl: propAvatarUrl,
     onAvatarChange,
 }) {
+    const navigate = useNavigate();
     const resolvedCurrentUser = currentUser || getStoredUser();
     const targetUser = viewedUser || resolvedCurrentUser;
 
@@ -227,6 +229,11 @@ export default function Profile({
         setTimeout(() => setPingSent(false), 2500);
     };
 
+    const handleMessageUser = () => {
+        if (!profile?.id) return;
+        navigate('/chats', { state: { chatWithUser: profile } });
+    };
+
     if (!profile) return null;
 
     const displayName = profile.name || profile.username || 'Student';
@@ -364,6 +371,12 @@ export default function Profile({
                                 {pingSent ? <Check size={16} /> : <Zap size={16} />}
                                 <span style={{ marginLeft: 6 }}>{pingSent ? 'Ping Sent!' : 'Study Ping'}</span>
                             </button>
+                            {!isOwnProfile && profile?.id && (
+                                <button type="button" className="btn btn-ghost" onClick={handleMessageUser}>
+                                    <MessageCircle size={16} />
+                                    <span style={{ marginLeft: 6 }}>Message</span>
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 className="btn btn-ghost"
