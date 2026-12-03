@@ -191,7 +191,6 @@ export default function Chats() {
                 </p>
             )}
 
-            {/* Incoming Friend Requests */}
             {incoming.length > 0 && (
                 <div className="card" style={{ marginBottom: 14, padding: 12, background: 'var(--bg)' }}>
                     <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace", marginBottom: 8 }}>
@@ -244,7 +243,6 @@ export default function Chats() {
                 </div>
             )}
 
-            {/* Accepted Friends Quick-Chat Strip */}
             {friends.length > 0 && (
                 <div className="row" style={{ gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
                     <span className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>

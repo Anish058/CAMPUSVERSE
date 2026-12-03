@@ -34,6 +34,9 @@ app.use((req, res, next) => {
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 30 }), require('./routes/auth'));
 app.use('/api/posts', require('./routes/posts'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/friends', require('./routes/friends'));
+app.use('/api/chats', require('./routes/chats'));
+
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '../client/dist/index.html'));
 });

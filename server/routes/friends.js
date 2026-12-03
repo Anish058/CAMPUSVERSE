@@ -21,7 +21,7 @@ router.get('/status/:otherUserId', async (req, res) => {
         const meId = Number(req.user.id);
         const otherId = Number(req.params.otherUserId);
         if (!otherId || otherId === meId) {
-            return res.json({ status: 'self' });
+            return res.json({ status: 'self', friendshipId: null });
         }
 
         const pairKey = `${Math.min(meId, otherId)}:${Math.max(meId, otherId)}`;
