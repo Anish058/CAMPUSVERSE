@@ -117,7 +117,7 @@ router.get('/', async (req, res) => {
 
         const [incomingRows] = await pool.query(
             `
-      SELECT f.id AS friendship_id, f.created_at, u.id, u.name, u.username, u.avatar_url
+      SELECT f.id AS friendship_id, f.created_at, u.id, u.username, u.avatar_url
       FROM friendships f
       JOIN users u ON u.id = f.requester_id
       WHERE f.addressee_id = ? AND f.status = 'pending'
@@ -128,12 +128,12 @@ router.get('/', async (req, res) => {
 
         const [friendRows] = await pool.query(
             `
-      SELECT f.id AS friendship_id, u.id, u.name, u.username, u.avatar_url
+      SELECT f.id AS friendship_id, u.id, u.username, u.avatar_url
       FROM friendships f
       JOIN users u
         ON u.id = CASE WHEN f.requester_id = ? THEN f.addressee_id ELSE f.requester_id END
       WHERE (f.requester_id = ? OR f.addressee_id = ?) AND f.status = 'accepted'
-      ORDER BY u.name ASC
+      ORDER BY u.username ASC
       `,
             [meId, meId, meId]
         );
@@ -144,7 +144,7 @@ router.get('/', async (req, res) => {
                 createdAt: r.created_at,
                 user: {
                     id: r.id,
-                    name: r.name,
+                    name: r.username,
                     username: r.username,
                     avatarUrl: r.avatar_url || '',
                     avatar_url: r.avatar_url || '',
@@ -154,7 +154,7 @@ router.get('/', async (req, res) => {
                 friendshipId: r.friendship_id,
                 user: {
                     id: r.id,
-                    name: r.name,
+                    name: r.username,
                     username: r.username,
                     avatarUrl: r.avatar_url || '',
                     avatar_url: r.avatar_url || '',
