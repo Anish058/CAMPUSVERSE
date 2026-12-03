@@ -23,7 +23,7 @@ router.get('/', async (req, res) => {
         c.last_message_text,
         c.last_message_at,
         u.id AS other_id,
-        u.name AS other_name,
+        u.username AS other_name,
         u.username AS other_username,
         u.avatar_url AS other_avatar_url,
         (
@@ -82,7 +82,7 @@ router.post('/with/:userId', async (req, res) => {
         }
 
         const [users] = await pool.query(
-            'SELECT id, name, username, avatar_url FROM users WHERE id = ? LIMIT 1',
+            'SELECT id, username, avatar_url FROM users WHERE id = ? LIMIT 1',
             [otherId]
         );
         if (!users.length) {
@@ -119,7 +119,7 @@ router.post('/with/:userId', async (req, res) => {
                 unreadCount: 0,
                 otherUser: {
                     id: target.id,
-                    name: target.name,
+                    name: target.username,
                     username: target.username,
                     avatarUrl: target.avatar_url || '',
                     avatar_url: target.avatar_url || '',
