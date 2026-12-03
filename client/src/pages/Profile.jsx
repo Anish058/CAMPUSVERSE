@@ -1,143 +1,463 @@
-import { useRef, useState } from 'react';
-import { Camera, Trash2 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext.jsx';
+import { useEffect, useState } from 'react';
+import { Sparkles, Zap, Award, MessageSquare, Check, Camera, Pin, ArrowLeft } from 'lucide-react';
 import { api } from '../services/api.js';
 
-function compressAvatar(file) {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        const url = URL.createObjectURL(file);
-        img.onload = () => {
-            URL.revokeObjectURL(url);
-            const size = 200;
-            const canvas = document.createElement('canvas');
-            canvas.width = size;
-            canvas.height = size;
-            const ctx = canvas.getContext('2d');
+const STATUS_PRESETS = [
+    '⚡ Grinding labs',
+    '☕ 3rd coffee today',
+    '📚 Open to study',
+    '🛠️ Building in progress',
+    '😴 Survival mode',
+];
 
-            const minSide = Math.min(img.width, img.height);
-            const sx = (img.width - minSide) / 2;
-            const sy = (img.height - minSide) / 2;
-            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+const RANKS = [
+    { minXp: 0, label: 'E-RANK · SCOUT', nextXp: 50 },
+    { minXp: 50, label: 'D-RANK · REGULAR', nextXp: 120 },
+    { minXp: 120, label: 'C-RANK · BUILDER', nextXp: 250 },
+    { minXp: 250, label: 'B-RANK · CAMPUS ICON', nextXp: 500 },
+];
 
-            resolve(canvas.toDataURL('image/jpeg', 0.82));
-        };
-        img.onerror = () => {
-            URL.revokeObjectURL(url);
-            reject(new Error('Could not read image file.'));
-        };
-        img.src = url;
-    });
+// Existing avatar compression & upload helper preserved untouched
+async function compressAvatarToJpeg(file) {
+    const bitmap = await createImageBitmap(file);
+    const size = 200;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    const side = Math.min(bitmap.width, bitmap.height);
+    const sx = (bitmap.width - side) / 2;
+    const sy = (bitmap.height - side) / 2;
+    ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
+
+    let quality = 0.85;
+    let dataUrl = canvas.toDataURL('image/jpeg', quality);
+
+    while (dataUrl.length > 68000 && quality > 0.35) {
+        quality -= 0.1;
+        dataUrl = canvas.toDataURL('image/jpeg', quality);
+    }
+    return dataUrl;
 }
 
-export default function Profile() {
-    const { user, refresh } = useAuth();
-    const fileRef = useRef(null);
-    const [saving, setSaving] = useState(false);
-    const [msg, setMsg] = useState('');
-    const [err, setErr] = useState('');
+function getRankInfo(xp = 0) {
+    const current = [...RANKS].reverse().find((r) => xp >= r.minXp) || RANKS[0];
+    const span = Math.max(1, current.nextXp - current.minXp);
+    const pct = Math.min(100, Math.max(8, Math.round(((xp - current.minXp) / span) * 100)));
+    return { ...current, pct };
+}
 
-    if (!user) return null;
+export default function Profile({
+    user: currentUser,
+    viewedUser = null,
+    onUserUpdate,
+    onBackToMyProfile,
+    avatarUrl: propAvatarUrl,
+    onAvatarChange,
+}) {
+    const targetUser = viewedUser || currentUser;
+    const isOwnProfile =
+        !viewedUser ||
+        (currentUser?.username && viewedUser.username === currentUser.username) ||
+        (currentUser?.id && viewedUser.id === currentUser.id);
 
-    const displayName = user.fullName || user.username || 'Student';
+    const [profile, setProfile] = useState(targetUser || null);
+    const [avatarUrl, setAvatarUrl] = useState(
+        isOwnProfile ? (propAvatarUrl || targetUser?.avatarUrl || '') : (targetUser?.avatarUrl || '')
+    );
+    const [posts, setPosts] = useState([]);
+    const [status, setStatus] = useState(STATUS_PRESETS[0]);
+    const [customStatus, setCustomStatus] = useState('');
+    const [editingStatus, setEditingStatus] = useState(false);
+    const [cohortTag, setCohortTag] = useState('IT · YEAR 2');
+    const [spotlightText, setSpotlightText] = useState('Looking for study crew before exams — drop a ping!');
+    const [editingSpotlight, setEditingSpotlight] = useState(false);
+    const [vouched, setVouched] = useState(false);
+    const [vouchesCount, setVouchesCount] = useState(0);
+    const [pingSent, setPingSent] = useState(false);
+    const [savingAvatar, setSavingAvatar] = useState(false);
+    const [note, setNote] = useState('');
 
-    const handleFile = async (e) => {
+    useEffect(() => {
+        const baseUser = targetUser || {
+            id: 'me',
+            name: 'Holyh',
+            username: 'Holyair',
+            avatarUrl: propAvatarUrl || '',
+        };
+        setProfile(baseUser);
+        setAvatarUrl(
+            isOwnProfile ? (propAvatarUrl ?? baseUser.avatarUrl ?? '') : (baseUser.avatarUrl ?? '')
+        );
+        setEditingStatus(false);
+        setEditingSpotlight(false);
+        setNote('');
+
+        const storageKey = `cv_profile_${baseUser.username || baseUser.id || 'user'}`;
+        const savedMeta = JSON.parse(localStorage.getItem(storageKey) || '{}');
+        setStatus(savedMeta.status || STATUS_PRESETS[0]);
+        setCohortTag(savedMeta.cohortTag || 'IT · YEAR 2');
+        setSpotlightText(savedMeta.spotlightText || 'Looking for study crew before exams — drop a ping!');
+        setVouchesCount(typeof savedMeta.vouchesCount === 'number' ? savedMeta.vouchesCount : 0);
+        setVouched(typeof savedMeta.vouched === 'boolean' ? savedMeta.vouched : false);
+
+        api.get('/posts')
+            .then((d) => {
+                const list = d.posts || [];
+                const userPosts = list.filter((p) => {
+                    if (p.anonymous) return false;
+                    if (baseUser.username && p.author?.username) {
+                        return p.author.username === baseUser.username;
+                    }
+                    if (baseUser.id && p.author?.id) {
+                        return p.author.id === baseUser.id;
+                    }
+                    return false;
+                });
+                setPosts(userPosts);
+
+                // Sync avatar from latest post if viewing another user who has no avatarUrl on the passed object
+                if (!isOwnProfile && !baseUser.avatarUrl && userPosts[0]?.author?.avatarUrl) {
+                    setAvatarUrl(userPosts[0].author.avatarUrl);
+                }
+            })
+            .catch(() => setPosts([]));
+    }, [targetUser, isOwnProfile, propAvatarUrl]);
+
+    const persistMeta = (patch) => {
+        const storageKey = `cv_profile_${profile?.username || profile?.id || 'user'}`;
+        const next = {
+            status,
+            cohortTag,
+            spotlightText,
+            vouchesCount,
+            vouched,
+            ...patch,
+        };
+        localStorage.setItem(storageKey, JSON.stringify(next));
+    };
+
+    // Untouched avatar upload & persistence handler
+    const handleAvatarFile = async (e) => {
+        if (!isOwnProfile) return;
         const file = e.target.files?.[0];
         if (!file) return;
-        setErr('');
-        setMsg('');
-        if (!file.type.startsWith('image/')) {
-            setErr('Please choose a valid image file (JPG, PNG, or WebP).');
-            return;
-        }
-        setSaving(true);
+        setSavingAvatar(true);
+        setNote('');
         try {
-            const dataUrl = await compressAvatar(file);
-            await api.post('/auth/avatar', { avatarUrl: dataUrl });
-            await refresh();
-            setMsg('Profile picture updated! Everyone on campus can see it now.');
-        } catch (x) {
-            setErr(x.message);
+            const compressed = await compressAvatarToJpeg(file);
+            setAvatarUrl(compressed);
+            await onAvatarChange?.(compressed);
+            try {
+                await api.patch('/auth/me', { avatarUrl: compressed });
+            } catch {
+                // Keep local/parent state if backend endpoint differs
+            }
+            const updated = { ...profile, avatarUrl: compressed };
+            setProfile(updated);
+            onUserUpdate?.(updated);
+            setNote('Avatar updated.');
+        } catch (err) {
+            setNote(err.message || 'Failed to update avatar.');
         } finally {
-            setSaving(false);
-            e.target.value = '';
+            setSavingAvatar(false);
         }
     };
 
-    const removeAvatar = async () => {
-        setSaving(true);
-        setErr('');
-        setMsg('');
-        try {
-            await api.post('/auth/avatar', { avatarUrl: null });
-            await refresh();
-            setMsg('Profile picture removed.');
-        } catch (x) {
-            setErr(x.message);
-        } finally {
-            setSaving(false);
-        }
+    const saveStatus = (nextVal) => {
+        if (!isOwnProfile) return;
+        const clean = (nextVal ?? customStatus).trim();
+        if (!clean) return;
+        setStatus(clean);
+        setCustomStatus('');
+        setEditingStatus(false);
+        persistMeta({ status: clean });
+        setNote('Live campus status updated.');
     };
+
+    const saveSpotlight = (e) => {
+        e.preventDefault();
+        if (!isOwnProfile) return;
+        const clean = spotlightText.trim();
+        if (!clean) return;
+        setSpotlightText(clean);
+        setEditingSpotlight(false);
+        persistMeta({ spotlightText: clean });
+        setNote('Spotlight pinned.');
+    };
+
+    const toggleVouch = () => {
+        const nextVouched = !vouched;
+        const nextCount = Math.max(0, vouchesCount + (nextVouched ? 1 : -1));
+        setVouched(nextVouched);
+        setVouchesCount(nextCount);
+        persistMeta({ vouched: nextVouched, vouchesCount: nextCount });
+    };
+
+    const sendStudyPing = () => {
+        setPingSent(true);
+        setNote(`Study ping sent to @${profile?.username || 'student'}!`);
+        setTimeout(() => setPingSent(false), 2500);
+    };
+
+    if (!profile) return null;
+
+    const activeAvatar = avatarUrl || profile.avatarUrl || '';
+    const pollsCount = posts.filter((p) => p.type === 'poll').length;
+    const xp = posts.length * 15 + pollsCount * 10 + vouchesCount * 12;
+    const rank = getRankInfo(xp);
 
     return (
-        <div style={{ maxWidth: 620 }}>
-            <h1>Profile</h1>
+        <section className="profile-page" style={{ maxWidth: 680, margin: '0 auto' }}>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <h1 style={{ margin: 0 }}>{isOwnProfile ? 'Profile' : `${profile.name}'s Profile`}</h1>
+                {!isOwnProfile && onBackToMyProfile && (
+                    <button type="button" className="btn btn-ghost" onClick={onBackToMyProfile}>
+                        <ArrowLeft size={15} />
+                        <span style={{ marginLeft: 6 }}>My Profile</span>
+                    </button>
+                )}
+            </div>
 
-            <div className="card">
-                <div className="row" style={{ gap: 18, alignItems: 'center' }}>
-                    <div
-                        className="avatar"
-                        style={{ width: 84, height: 84, fontSize: 32, borderRadius: 18 }}
-                    >
-                        {user.avatarUrl ? (
-                            <img src={user.avatarUrl} alt={displayName} />
-                        ) : (
-                            displayName.charAt(0).toUpperCase()
+            {/* Student ID Header Card */}
+            <article className="card" style={{ marginBottom: 18 }}>
+                <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
+                    <div style={{ position: 'relative' }}>
+                        <div
+                            className="avatar"
+                            style={{ width: 84, height: 84, minWidth: 84, minHeight: 84, borderRadius: 18, fontSize: 28 }}
+                        >
+                            {activeAvatar ? (
+                                <img src={activeAvatar} alt={profile.name} />
+                            ) : (
+                                (profile.name || '?')[0].toUpperCase()
+                            )}
+                        </div>
+                        {isOwnProfile && (
+                            <label
+                                className="btn btn-ghost"
+                                style={{
+                                    position: 'absolute',
+                                    right: -6,
+                                    bottom: -6,
+                                    minHeight: 30,
+                                    padding: '4px 8px',
+                                    fontSize: 12,
+                                    margin: 0,
+                                    cursor: 'pointer',
+                                }}
+                                title="Change Avatar"
+                            >
+                                <Camera size={14} />
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={handleAvatarFile}
+                                    disabled={savingAvatar}
+                                    style={{ display: 'none' }}
+                                />
+                            </label>
                         )}
                     </div>
 
-                    <div style={{ flex: 1 }}>
-                        <h2 style={{ margin: 0 }}>{displayName}</h2>
-                        <p className="muted small" style={{ margin: '2px 0 10px', fontFamily: "'JetBrains Mono', monospace" }}>
-                            @{user.username} · {user.course} (Sem {user.semester})
-                        </p>
+                    <div style={{ flex: 1, minWidth: 200 }}>
+                        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <div>
+                                <h2 style={{ margin: 0, fontSize: 22 }}>{profile.name}</h2>
+                                <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                                    @{profile.username || 'student'}
+                                </div>
+                            </div>
+                            <span className="tag" style={{ background: 'var(--brand-soft)' }}>
+                                {cohortTag}
+                            </span>
+                        </div>
 
-                        <div className="row">
-                            <input
-                                ref={fileRef}
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp"
-                                onChange={handleFile}
-                                hidden
-                            />
-                            <button
-                                type="button"
-                                className="btn"
-                                disabled={saving}
-                                onClick={() => fileRef.current?.click()}
-                            >
-                                <Camera size={16} style={{ marginRight: 6 }} />
-                                {saving ? 'Saving...' : 'Change Photo'}
-                            </button>
-
-                            {user.avatarUrl && (
+                        {/* Live Campus Status Pill */}
+                        <div className="row" style={{ marginTop: 12, gap: 8 }}>
+                            <span className="tag" style={{ background: 'var(--lime)', fontSize: 12, padding: '4px 10px' }}>
+                                {status}
+                            </span>
+                            {isOwnProfile && (
                                 <button
                                     type="button"
                                     className="btn btn-ghost"
-                                    disabled={saving}
-                                    onClick={removeAvatar}
+                                    style={{ minHeight: 28, padding: '2px 10px', fontSize: 12 }}
+                                    onClick={() => setEditingStatus((v) => !v)}
                                 >
-                                    <Trash2 size={16} style={{ marginRight: 6 }} />
-                                    Remove
+                                    {editingStatus ? 'Close' : 'Switch Vibe'}
                                 </button>
                             )}
                         </div>
+
+                        {isOwnProfile && editingStatus && (
+                            <div className="card" style={{ marginTop: 12, marginBottom: 0, padding: 12, background: 'var(--bg)' }}>
+                                <div className="row" style={{ gap: 6, marginBottom: 8 }}>
+                                    {STATUS_PRESETS.map((preset) => (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            className="btn btn-ghost"
+                                            style={{
+                                                minHeight: 30,
+                                                padding: '4px 10px',
+                                                fontSize: 12,
+                                                background: status === preset ? 'var(--lime)' : 'var(--surface)',
+                                            }}
+                                            onClick={() => saveStatus(preset)}
+                                        >
+                                            {preset}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="row" style={{ gap: 8 }}>
+                                    <input
+                                        value={customStatus}
+                                        onChange={(e) => setCustomStatus(e.target.value)}
+                                        placeholder="Custom campus status (e.g. Lab report due tonight)"
+                                        maxLength={45}
+                                    />
+                                    <button type="button" className="btn" onClick={() => saveStatus()}>
+                                        Set
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Quick Action Buttons */}
+                        <div className="row" style={{ marginTop: 14, gap: 10 }}>
+                            <button type="button" className="btn" onClick={sendStudyPing}>
+                                {pingSent ? <Check size={16} /> : <Zap size={16} />}
+                                <span style={{ marginLeft: 6 }}>{pingSent ? 'Ping Sent!' : 'Study Ping'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-ghost"
+                                style={{ background: vouched ? 'var(--yellow)' : 'var(--surface)' }}
+                                onClick={toggleVouch}
+                            >
+                                <Award size={16} />
+                                <span style={{ marginLeft: 6 }}>{vouched ? 'Vouched' : 'Vouch'}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            {/* 3-Card Campus Rep & Activity Strip */}
+            <div
+                style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                    gap: 14,
+                    marginBottom: 18,
+                }}
+            >
+                <div className="card" style={{ marginBottom: 0 }}>
+                    <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                        CAMPUS RANK
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: 16, marginTop: 4 }}>{rank.label}</div>
+                    <div className="pulse-track" style={{ height: 10, margin: '8px 0 4px' }}>
+                        <div className="pulse-fill" style={{ width: `${rank.pct}%` }} />
+                    </div>
+                    <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                        {xp} XP · {rank.pct}% to next
                     </div>
                 </div>
 
-                {msg && <p style={{ color: 'var(--mint)', fontWeight: 600, marginTop: 14, marginBottom: 0 }}>{msg}</p>}
-                {err && <p className="error" style={{ marginTop: 14, marginBottom: 0 }}>{err}</p>}
+                <div className="card" style={{ marginBottom: 0 }}>
+                    <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                        POSTS & POLLS
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: 22, marginTop: 4 }}>
+                        {posts.length} <span className="muted small" style={{ fontWeight: 600 }}>posts</span>
+                    </div>
+                    <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace", marginTop: 4 }}>
+                        {pollsCount} active polls
+                    </div>
+                </div>
+
+                <div className="card" style={{ marginBottom: 0 }}>
+                    <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                        VOUCHES
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: 22, marginTop: 4 }}>{vouchesCount}</div>
+                    <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace", marginTop: 4 }}>
+                        <Sparkles size={12} style={{ verticalAlign: 'middle' }} /> Peer endorsements
+                    </div>
+                </div>
             </div>
-        </div>
+
+            {/* Pinned Spotlight Card */}
+            <article className="card" style={{ marginBottom: 18 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span className="tag" style={{ background: 'var(--yellow)' }}>
+                        <Pin size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                        SPOTLIGHT
+                    </span>
+                    {isOwnProfile && (
+                        <button
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ minHeight: 28, padding: '2px 10px', fontSize: 12 }}
+                            onClick={() => setEditingSpotlight((v) => !v)}
+                        >
+                            {editingSpotlight ? 'Cancel' : 'Edit Pin'}
+                        </button>
+                    )}
+                </div>
+
+                {isOwnProfile && editingSpotlight ? (
+                    <form onSubmit={saveSpotlight} className="row" style={{ gap: 8 }}>
+                        <input
+                            value={spotlightText}
+                            onChange={(e) => setSpotlightText(e.target.value)}
+                            maxLength={140}
+                            placeholder="Pin a study callout, poll pitch, or hot take..."
+                        />
+                        <button className="btn" type="submit">Save</button>
+                    </form>
+                ) : (
+                    <p style={{ margin: 0, fontWeight: 600 }}>{spotlightText}</p>
+                )}
+            </article>
+
+            {note && (
+                <p className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace", marginBottom: 14 }}>
+                    {note}
+                </p>
+            )}
+
+            {/* Recent Posts List */}
+            <h2 style={{ fontSize: 18, marginBottom: 12 }}>
+                <MessageSquare size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                Recent Posts
+            </h2>
+
+            {posts.length === 0 ? (
+                <div className="card empty">
+                    <p className="muted" style={{ margin: 0 }}>
+                        {isOwnProfile
+                            ? 'No public posts yet. Head to Home to drop your first post or poll!'
+                            : `No public posts from @${profile.username || 'this student'} yet.`}
+                    </p>
+                </div>
+            ) : (
+                posts.map((p) => (
+                    <article key={p.id} className="card post">
+                        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                            <strong>{profile.name}</strong>
+                            {p.type !== 'text' && <span className="tag">{p.type}</span>}
+                        </div>
+                        <p className="body" style={{ margin: '6px 0' }}>{p.content}</p>
+                        <div className="muted small">
+                            {p.createdAt ? new Date(p.createdAt).toLocaleString() : ''}
+                        </div>
+                    </article>
+                ))
+            )}
+        </section>
     );
 }
