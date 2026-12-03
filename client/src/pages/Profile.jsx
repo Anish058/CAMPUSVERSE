@@ -1,6 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, Zap, Award, MessageSquare, MessageCircle, Check, Camera, Pin, ArrowLeft } from 'lucide-react';
+import {
+    Sparkles,
+    Zap,
+    Award,
+    MessageSquare,
+    MessageCircle,
+    UserPlus,
+    UserCheck,
+    Clock,
+    Check,
+    X,
+    Camera,
+    Pin,
+    ArrowLeft,
+} from 'lucide-react';
 import { api } from '../services/api.js';
 
 const STATUS_PRESETS = [
@@ -18,7 +32,6 @@ const RANKS = [
     { minXp: 250, label: 'B-RANK · CAMPUS ICON', nextXp: 500 },
 ];
 
-// Existing avatar compression & upload helper preserved untouched
 async function compressAvatarToJpeg(file) {
     const bitmap = await createImageBitmap(file);
     const size = 200;
@@ -100,6 +113,9 @@ export default function Profile({
     const [vouchesCount, setVouchesCount] = useState(0);
     const [pingSent, setPingSent] = useState(false);
     const [savingAvatar, setSavingAvatar] = useState(false);
+    const [friendStatus, setFriendStatus] = useState('none'); // 'none' | 'outgoing_pending' | 'incoming_pending' | 'friends'
+    const [friendshipId, setFriendshipId] = useState(null);
+    const [friendBusy, setFriendBusy] = useState(false);
     const [note, setNote] = useState('');
 
     useEffect(() => {
@@ -127,7 +143,24 @@ export default function Profile({
         setVouchesCount(typeof savedMeta.vouchesCount === 'number' ? savedMeta.vouchesCount : 0);
         setVouched(typeof savedMeta.vouched === 'boolean' ? savedMeta.vouched : false);
 
-        api.get('/posts')
+        if (!isOwnProfile && targetUser.id) {
+            api
+                .get(`/friends/status/${targetUser.id}`)
+                .then((res) => {
+                    setFriendStatus(res.status || 'none');
+                    setFriendshipId(res.friendshipId || null);
+                })
+                .catch(() => {
+                    setFriendStatus('none');
+                    setFriendshipId(null);
+                });
+        } else {
+            setFriendStatus('none');
+            setFriendshipId(null);
+        }
+
+        api
+            .get('/posts')
             .then((d) => {
                 const list = d.posts || [];
                 const userPosts = list.filter((p) => {
@@ -163,7 +196,6 @@ export default function Profile({
         localStorage.setItem(`cv_profile_${userKey}`, JSON.stringify(next));
     };
 
-    // Untouched avatar upload & persistence handler
     const handleAvatarFile = async (e) => {
         if (!isOwnProfile) return;
         const file = e.target.files?.[0];
@@ -229,8 +261,54 @@ export default function Profile({
         setTimeout(() => setPingSent(false), 2500);
     };
 
+    const handleAddFriend = async () => {
+        if (!profile?.id || friendBusy) return;
+        setFriendBusy(true);
+        setNote('');
+        try {
+            const res = await api.post(`/friends/request/${profile.id}`);
+            setFriendStatus(res.status || 'outgoing_pending');
+            setFriendshipId(res.friendshipId || null);
+            setNote(res.status === 'friends' ? 'You are now friends!' : 'Friend request sent.');
+        } catch (err) {
+            setNote(err.message || 'Could not send friend request.');
+        } finally {
+            setFriendBusy(false);
+        }
+    };
+
+    const handleAcceptRequest = async () => {
+        if (!friendshipId || friendBusy) return;
+        setFriendBusy(true);
+        setNote('');
+        try {
+            await api.post(`/friends/${friendshipId}/accept`);
+            setFriendStatus('friends');
+            setNote('Friend request accepted — you can chat now!');
+        } catch (err) {
+            setNote(err.message || 'Could not accept request.');
+        } finally {
+            setFriendBusy(false);
+        }
+    };
+
+    const handleDeclineRequest = async () => {
+        if (!friendshipId || friendBusy) return;
+        setFriendBusy(true);
+        setNote('');
+        try {
+            await api.post(`/friends/${friendshipId}/decline`);
+            setFriendStatus('none');
+            setNote('Friend request declined.');
+        } catch (err) {
+            setNote(err.message || 'Could not decline request.');
+        } finally {
+            setFriendBusy(false);
+        }
+    };
+
     const handleMessageUser = () => {
-        if (!profile?.id) return;
+        if (!profile?.id || friendStatus !== 'friends') return;
         navigate('/chats', { state: { chatWithUser: profile } });
     };
 
@@ -366,17 +444,52 @@ export default function Profile({
                         )}
 
                         {/* Quick Action Buttons */}
-                        <div className="row" style={{ marginTop: 14, gap: 10 }}>
-                            <button type="button" className="btn" onClick={sendStudyPing}>
+                        <div className="row" style={{ marginTop: 14, gap: 10, flexWrap: 'wrap' }}>
+                            {!isOwnProfile && profile?.id && friendStatus === 'none' && (
+                                <button type="button" className="btn" onClick={handleAddFriend} disabled={friendBusy}>
+                                    <UserPlus size={16} />
+                                    <span style={{ marginLeft: 6 }}>Add Friend</span>
+                                </button>
+                            )}
+
+                            {!isOwnProfile && profile?.id && friendStatus === 'outgoing_pending' && (
+                                <button type="button" className="btn btn-ghost" disabled>
+                                    <Clock size={16} />
+                                    <span style={{ marginLeft: 6 }}>Request Sent</span>
+                                </button>
+                            )}
+
+                            {!isOwnProfile && profile?.id && friendStatus === 'incoming_pending' && (
+                                <>
+                                    <button type="button" className="btn" onClick={handleAcceptRequest} disabled={friendBusy}>
+                                        <Check size={16} />
+                                        <span style={{ marginLeft: 6 }}>Accept</span>
+                                    </button>
+                                    <button type="button" className="btn btn-ghost" onClick={handleDeclineRequest} disabled={friendBusy}>
+                                        <X size={16} />
+                                        <span style={{ marginLeft: 6 }}>Decline</span>
+                                    </button>
+                                </>
+                            )}
+
+                            {!isOwnProfile && profile?.id && friendStatus === 'friends' && (
+                                <>
+                                    <span className="tag" style={{ background: 'var(--lime)', padding: '6px 10px' }}>
+                                        <UserCheck size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                                        Friends
+                                    </span>
+                                    <button type="button" className="btn" onClick={handleMessageUser}>
+                                        <MessageCircle size={16} />
+                                        <span style={{ marginLeft: 6 }}>Message</span>
+                                    </button>
+                                </>
+                            )}
+
+                            <button type="button" className="btn btn-ghost" onClick={sendStudyPing}>
                                 {pingSent ? <Check size={16} /> : <Zap size={16} />}
                                 <span style={{ marginLeft: 6 }}>{pingSent ? 'Ping Sent!' : 'Study Ping'}</span>
                             </button>
-                            {!isOwnProfile && profile?.id && (
-                                <button type="button" className="btn btn-ghost" onClick={handleMessageUser}>
-                                    <MessageCircle size={16} />
-                                    <span style={{ marginLeft: 6 }}>Message</span>
-                                </button>
-                            )}
+
                             <button
                                 type="button"
                                 className="btn btn-ghost"

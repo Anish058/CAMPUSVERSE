@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Send, MessageSquare, Search, CheckCheck } from 'lucide-react';
+import { Send, MessageSquare, CheckCheck, Check, X } from 'lucide-react';
 import { api } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -18,6 +18,8 @@ export default function Chats() {
     const navigate = useNavigate();
 
     const [chats, setChats] = useState([]);
+    const [incoming, setIncoming] = useState([]);
+    const [friends, setFriends] = useState([]);
     const [activeChatId, setActiveChatId] = useState(null);
     const [messages, setMessages] = useState([]);
     const [draft, setDraft] = useState('');
@@ -44,6 +46,16 @@ export default function Chats() {
         }
     };
 
+    const loadFriendsData = async () => {
+        try {
+            const d = await api.get('/friends');
+            setIncoming(d.incoming || []);
+            setFriends(d.friends || []);
+        } catch {
+            // ignore if not loaded yet
+        }
+    };
+
     const loadMessages = async (convId) => {
         if (!convId) return;
         try {
@@ -54,8 +66,41 @@ export default function Chats() {
         }
     };
 
-    // If navigated here with chatWithUser (e.g. from Profile "Message" button), open/create that thread
+    const startChatWithFriend = async (friendUser) => {
+        if (!friendUser?.id) return;
+        setErr('');
+        try {
+            const res = await api.post(`/chats/with/${friendUser.id}`);
+            const conv = res.conversation;
+            setActiveChatId(conv.id);
+            await loadChats();
+            await loadMessages(conv.id);
+        } catch (e) {
+            setErr(e.message || 'You can only chat with accepted friends.');
+        }
+    };
+
+    const handleAcceptIncoming = async (friendshipId) => {
+        try {
+            await api.post(`/friends/${friendshipId}/accept`);
+            await loadFriendsData();
+            await loadChats();
+        } catch (e) {
+            setErr(e.message || 'Failed to accept friend request.');
+        }
+    };
+
+    const handleDeclineIncoming = async (friendshipId) => {
+        try {
+            await api.post(`/friends/${friendshipId}/decline`);
+            await loadFriendsData();
+        } catch (e) {
+            setErr(e.message || 'Failed to decline friend request.');
+        }
+    };
+
     useEffect(() => {
+        loadFriendsData();
         const target = location.state?.chatWithUser;
         const targetId = target?.id;
         if (!targetId || Number(targetId) === Number(user?.id)) {
@@ -68,20 +113,11 @@ export default function Chats() {
         handledTargetRef.current = dedupeKey;
 
         (async () => {
-            try {
-                const res = await api.post(`/chats/with/${targetId}`);
-                const conv = res.conversation;
-                setActiveChatId(conv.id);
-                await loadChats();
-                await loadMessages(conv.id);
-            } catch (e) {
-                setErr(e.message || 'Could not start conversation.');
-                await loadChats();
-            }
+            await startChatWithFriend(target);
+            await loadChats();
         })();
     }, [location.state?.chatWithUser, user?.id]);
 
-    // Load messages when activeChatId changes + short polling for live feel
     useEffect(() => {
         if (!activeChatId) {
             setMessages([]);
@@ -93,6 +129,7 @@ export default function Chats() {
         const interval = setInterval(() => {
             loadMessages(activeChatId);
             loadChats();
+            loadFriendsData();
         }, 2500);
 
         return () => clearInterval(interval);
@@ -144,7 +181,7 @@ export default function Chats() {
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
                 <h1 style={{ margin: 0 }}>Messages</h1>
                 <span className="tag" style={{ background: 'var(--lime)' }}>
-                    {chats.length} {chats.length === 1 ? 'chat' : 'chats'}
+                    {friends.length} {friends.length === 1 ? 'friend' : 'friends'}
                 </span>
             </div>
 
@@ -152,6 +189,79 @@ export default function Chats() {
                 <p className="error" role="alert" style={{ marginBottom: 12 }}>
                     {err}
                 </p>
+            )}
+
+            {/* Incoming Friend Requests */}
+            {incoming.length > 0 && (
+                <div className="card" style={{ marginBottom: 14, padding: 12, background: 'var(--bg)' }}>
+                    <div className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace", marginBottom: 8 }}>
+                        FRIEND REQUESTS ({incoming.length})
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {incoming.map((reqItem) => {
+                            const reqUser = reqItem.user;
+                            const rName = getLabel(reqUser);
+                            const rAvatar = getAvatar(reqUser);
+                            return (
+                                <div
+                                    key={reqItem.friendshipId}
+                                    className="row"
+                                    style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+                                >
+                                    <div
+                                        className="row"
+                                        style={{ gap: 10, cursor: 'pointer' }}
+                                        onClick={() => navigate('/profile', { state: { viewedUser: reqUser } })}
+                                    >
+                                        <div className="avatar" style={{ width: 34, height: 34, minWidth: 34, minHeight: 34, borderRadius: 10 }}>
+                                            {rAvatar ? <img src={rAvatar} alt={rName} /> : rName[0].toUpperCase()}
+                                        </div>
+                                        <strong>{rName}</strong>
+                                    </div>
+                                    <div className="row" style={{ gap: 6 }}>
+                                        <button
+                                            type="button"
+                                            className="btn"
+                                            style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
+                                            onClick={() => handleAcceptIncoming(reqItem.friendshipId)}
+                                        >
+                                            <Check size={14} />
+                                            <span style={{ marginLeft: 4 }}>Accept</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-ghost"
+                                            style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
+                                            onClick={() => handleDeclineIncoming(reqItem.friendshipId)}
+                                        >
+                                            <X size={14} />
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            {/* Accepted Friends Quick-Chat Strip */}
+            {friends.length > 0 && (
+                <div className="row" style={{ gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+                    <span className="muted small" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                        FRIENDS:
+                    </span>
+                    {friends.map((f) => (
+                        <button
+                            key={f.friendshipId}
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => startChatWithFriend(f.user)}
+                        >
+                            {getLabel(f.user)}
+                        </button>
+                    ))}
+                </div>
             )}
 
             <div
@@ -162,16 +272,13 @@ export default function Chats() {
                     alignItems: 'stretch',
                 }}
             >
-                {/* Left: Conversation Inbox */}
                 <aside className="card" style={{ marginBottom: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div style={{ position: 'relative' }}>
-                        <input
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Search chats..."
-                            aria-label="Search chats"
-                        />
-                    </div>
+                    <input
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search chats..."
+                        aria-label="Search chats"
+                    />
 
                     {loadingChats ? (
                         <p className="muted small" style={{ margin: '8px 0' }}>Loading conversations...</p>
@@ -179,7 +286,7 @@ export default function Chats() {
                         <div style={{ padding: '18px 8px', textAlign: 'center' }}>
                             <MessageSquare size={22} style={{ opacity: 0.6 }} />
                             <p className="muted small" style={{ marginTop: 8 }}>
-                                No chats yet. Click a student on a post or profile to message them.
+                                Add friends and accept requests to start chatting.
                             </p>
                         </div>
                     ) : (
@@ -238,7 +345,6 @@ export default function Chats() {
                     )}
                 </aside>
 
-                {/* Right: Active Thread */}
                 <div
                     className="card"
                     style={{
@@ -254,14 +360,13 @@ export default function Chats() {
                     {!activeChat ? (
                         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
                             <MessageSquare size={28} style={{ opacity: 0.55 }} />
-                            <h3 style={{ margin: '10px 0 4px' }}>Select a conversation</h3>
+                            <h3 style={{ margin: '10px 0 4px' }}>Select a friend chat</h3>
                             <p className="muted small" style={{ margin: 0 }}>
-                                Pick a student from the left or tap Message on someone&apos;s profile.
+                                Accept a friend request or click a friend above to start messaging.
                             </p>
                         </div>
                     ) : (
                         <>
-                            {/* Thread Header */}
                             <div
                                 style={{
                                     padding: '12px 16px',
@@ -293,7 +398,6 @@ export default function Chats() {
                                 </div>
                             </div>
 
-                            {/* Message List */}
                             <div
                                 style={{
                                     flex: 1,
@@ -346,7 +450,6 @@ export default function Chats() {
                                 <div ref={bottomRef} />
                             </div>
 
-                            {/* Message Composer */}
                             <form
                                 onSubmit={handleSend}
                                 style={{

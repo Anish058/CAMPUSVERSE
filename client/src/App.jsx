@@ -4,9 +4,9 @@ import AppShell from './components/layout/AppShell.jsx';
 import Landing from './pages/Landing.jsx';
 import { Login, Register, Pending } from './pages/Auth.jsx';
 import Home from './pages/Home.jsx';
+import Chats from './pages/Chats.jsx';
 import Profile from './pages/Profile.jsx';
 import Admin from './pages/Admin.jsx';
-import Chats from './pages/Chats.jsx';
 
 function Guard({ children, staff }) {
   const { user, loading } = useAuth();

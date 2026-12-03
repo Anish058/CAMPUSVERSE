@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { pool } from '../db.js'; // adjust path to your MySQL/TiDB pool
+import { pool } from '../db.js';
+import { areUsersFriends } from './friends.js';
 
 const router = Router();
 
@@ -9,7 +10,7 @@ function normalizePair(a, b) {
     return idA < idB ? [idA, idB] : [idB, idA];
 }
 
-// GET /api/chats - list conversations for current user
+// GET /api/chats
 router.get('/', async (req, res) => {
     try {
         const meId = Number(req.user.id);
@@ -64,7 +65,7 @@ router.get('/', async (req, res) => {
     }
 });
 
-// POST /api/chats/with/:userId - find or create 1-on-1 conversation
+// POST /api/chats/with/:userId - only allowed if accepted friends
 router.post('/with/:userId', async (req, res) => {
     try {
         const meId = Number(req.user.id);
@@ -72,6 +73,11 @@ router.post('/with/:userId', async (req, res) => {
 
         if (!otherId || Number.isNaN(otherId) || otherId === meId) {
             return res.status(400).json({ message: 'Invalid target user.' });
+        }
+
+        const isFriend = await areUsersFriends(meId, otherId);
+        if (!isFriend) {
+            return res.status(403).json({ message: 'Accept friend request before messaging.' });
         }
 
         const [users] = await pool.query(
@@ -125,7 +131,7 @@ router.post('/with/:userId', async (req, res) => {
     }
 });
 
-// GET /api/chats/:conversationId/messages - fetch messages & mark incoming read
+// GET /api/chats/:conversationId/messages
 router.get('/:conversationId/messages', async (req, res) => {
     try {
         const meId = Number(req.user.id);
@@ -183,7 +189,7 @@ router.get('/:conversationId/messages', async (req, res) => {
     }
 });
 
-// POST /api/chats/:conversationId/messages - send a message
+// POST /api/chats/:conversationId/messages - only allowed if accepted friends
 router.post('/:conversationId/messages', async (req, res) => {
     try {
         const meId = Number(req.user.id);
@@ -206,8 +212,15 @@ router.post('/:conversationId/messages', async (req, res) => {
         }
 
         const conv = convRows[0];
-        if (Number(conv.user_one_id) !== meId && Number(conv.user_two_id) !== meId) {
+        const u1 = Number(conv.user_one_id);
+        const u2 = Number(conv.user_two_id);
+        if (u1 !== meId && u2 !== meId) {
             return res.status(403).json({ message: 'Access denied.' });
+        }
+
+        const otherId = u1 === meId ? u2 : u1;
+        if (!(await areUsersFriends(meId, otherId))) {
+            return res.status(403).json({ message: 'You can only message accepted friends.' });
         }
 
         const [insertRes] = await pool.query(
