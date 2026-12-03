@@ -3,6 +3,17 @@ const pool = require('../config/db');
 
 const router = Router();
 
+function getMeId(req) {
+    return Number(req.user?.id ?? req.session?.userId ?? req.session?.user?.id);
+}
+
+async function resolveUserIdByUsername(username) {
+    const uname = String(username || '').trim();
+    if (!uname) return null;
+    const [rows] = await pool.query('SELECT id FROM users WHERE username = ? LIMIT 1', [uname]);
+    return rows.length ? Number(rows[0].id) : null;
+}
+
 async function areUsersFriends(userA, userB) {
     const a = Number(userA);
     const b = Number(userB);
@@ -15,46 +26,94 @@ async function areUsersFriends(userA, userB) {
     return rows.length > 0;
 }
 
+async function getStatusBetween(meId, otherId) {
+    const pairKey = `${Math.min(meId, otherId)}:${Math.max(meId, otherId)}`;
+    const [rows] = await pool.query(
+        `SELECT id, requester_id, addressee_id, status FROM friendships WHERE pair_key = ? LIMIT 1`,
+        [pairKey]
+    );
+    if (!rows.length) return { status: 'none', friendshipId: null };
+    const row = rows[0];
+    if (row.status === 'accepted') return { status: 'friends', friendshipId: row.id };
+    if (row.status === 'pending') {
+        return {
+            status: Number(row.requester_id) === meId ? 'outgoing_pending' : 'incoming_pending',
+            friendshipId: row.id,
+        };
+    }
+    return { status: 'none', friendshipId: row.id };
+}
+
+async function createOrReopenRequest(meId, targetId) {
+    const pairKey = `${Math.min(meId, targetId)}:${Math.max(meId, targetId)}`;
+    const [existing] = await pool.query(
+        `SELECT id, requester_id, addressee_id, status FROM friendships WHERE pair_key = ? LIMIT 1`,
+        [pairKey]
+    );
+    if (existing.length) {
+        const row = existing[0];
+        if (row.status === 'accepted') {
+            return { code: 200, body: { status: 'friends', friendshipId: row.id } };
+        }
+        if (row.status === 'pending') {
+            return {
+                code: 200,
+                body: {
+                    status: Number(row.requester_id) === meId ? 'outgoing_pending' : 'incoming_pending',
+                    friendshipId: row.id,
+                },
+            };
+        }
+        await pool.query(
+            `UPDATE friendships SET requester_id = ?, addressee_id = ?, status = 'pending' WHERE id = ?`,
+            [meId, targetId, row.id]
+        );
+        return { code: 201, body: { status: 'outgoing_pending', friendshipId: row.id } };
+    }
+
+    const [ins] = await pool.query(
+        `INSERT INTO friendships (requester_id, addressee_id, status) VALUES (?, ?, 'pending')`,
+        [meId, targetId]
+    );
+    return { code: 201, body: { status: 'outgoing_pending', friendshipId: ins.insertId } };
+}
+
+// GET /api/friends/status/by-username/:username
+router.get('/status/by-username/:username', async (req, res) => {
+    try {
+        const meId = getMeId(req);
+        const otherId = await resolveUserIdByUsername(req.params.username);
+        if (!otherId || otherId === meId) {
+            return res.json({ status: otherId === meId ? 'self' : 'none', friendshipId: null });
+        }
+        const result = await getStatusBetween(meId, otherId);
+        res.json(result);
+    } catch (err) {
+        console.error('GET /api/friends/status/by-username/:username error:', err);
+        res.status(500).json({ message: 'Failed to check friend status.' });
+    }
+});
+
 // GET /api/friends/status/:otherUserId
 router.get('/status/:otherUserId', async (req, res) => {
     try {
-        const meId = Number(req.user?.id ?? req.session?.userId);
+        const meId = getMeId(req);
         const otherId = Number(req.params.otherUserId);
         if (!otherId || otherId === meId) {
             return res.json({ status: 'self', friendshipId: null });
         }
-
-        const pairKey = `${Math.min(meId, otherId)}:${Math.max(meId, otherId)}`;
-        const [rows] = await pool.query(
-            `SELECT id, requester_id, addressee_id, status FROM friendships WHERE pair_key = ? LIMIT 1`,
-            [pairKey]
-        );
-
-        if (!rows.length) {
-            return res.json({ status: 'none', friendshipId: null });
-        }
-
-        const row = rows[0];
-        if (row.status === 'accepted') {
-            return res.json({ status: 'friends', friendshipId: row.id });
-        }
-        if (row.status === 'pending') {
-            return res.json({
-                status: Number(row.requester_id) === meId ? 'outgoing_pending' : 'incoming_pending',
-                friendshipId: row.id,
-            });
-        }
-        return res.json({ status: 'none', friendshipId: row.id });
+        const result = await getStatusBetween(meId, otherId);
+        res.json(result);
     } catch (err) {
         console.error('GET /api/friends/status/:otherUserId error:', err);
         res.status(500).json({ message: 'Failed to check friend status.' });
     }
 });
 
-// GET /api/friends - incoming requests + accepted friends
+// GET /api/friends
 router.get('/', async (req, res) => {
     try {
-        const meId = Number(req.user?.id ?? req.session?.userId);
+        const meId = getMeId(req);
 
         const [incomingRows] = await pool.query(
             `
@@ -108,10 +167,26 @@ router.get('/', async (req, res) => {
     }
 });
 
+// POST /api/friends/request (by username in body)
+router.post('/request', async (req, res) => {
+    try {
+        const meId = getMeId(req);
+        const targetId = await resolveUserIdByUsername(req.body?.username);
+        if (!targetId) return res.status(404).json({ message: 'User not found.' });
+        if (targetId === meId) return res.status(400).json({ message: 'Invalid target user.' });
+
+        const { code, body } = await createOrReopenRequest(meId, targetId);
+        res.status(code).json(body);
+    } catch (err) {
+        console.error('POST /api/friends/request error:', err);
+        res.status(500).json({ message: 'Failed to send friend request.' });
+    }
+});
+
 // POST /api/friends/request/:targetUserId
 router.post('/request/:targetUserId', async (req, res) => {
     try {
-        const meId = Number(req.user?.id ?? req.session?.userId);
+        const meId = getMeId(req);
         const targetId = Number(req.params.targetUserId);
         if (!targetId || targetId === meId) {
             return res.status(400).json({ message: 'Invalid target user.' });
@@ -122,35 +197,8 @@ router.post('/request/:targetUserId', async (req, res) => {
             return res.status(404).json({ message: 'User not found.' });
         }
 
-        const pairKey = `${Math.min(meId, targetId)}:${Math.max(meId, targetId)}`;
-        const [existing] = await pool.query(
-            `SELECT id, requester_id, addressee_id, status FROM friendships WHERE pair_key = ? LIMIT 1`,
-            [pairKey]
-        );
-
-        if (existing.length) {
-            const row = existing[0];
-            if (row.status === 'accepted') {
-                return res.json({ status: 'friends', friendshipId: row.id });
-            }
-            if (row.status === 'pending') {
-                return res.json({
-                    status: Number(row.requester_id) === meId ? 'outgoing_pending' : 'incoming_pending',
-                    friendshipId: row.id,
-                });
-            }
-            await pool.query(
-                `UPDATE friendships SET requester_id = ?, addressee_id = ?, status = 'pending' WHERE id = ?`,
-                [meId, targetId, row.id]
-            );
-            return res.status(201).json({ status: 'outgoing_pending', friendshipId: row.id });
-        }
-
-        const [ins] = await pool.query(
-            `INSERT INTO friendships (requester_id, addressee_id, status) VALUES (?, ?, 'pending')`,
-            [meId, targetId]
-        );
-        res.status(201).json({ status: 'outgoing_pending', friendshipId: ins.insertId });
+        const { code, body } = await createOrReopenRequest(meId, targetId);
+        res.status(code).json(body);
     } catch (err) {
         console.error('POST /api/friends/request/:targetUserId error:', err);
         res.status(500).json({ message: 'Failed to send friend request.' });
@@ -160,7 +208,7 @@ router.post('/request/:targetUserId', async (req, res) => {
 // POST /api/friends/:friendshipId/accept
 router.post('/:friendshipId/accept', async (req, res) => {
     try {
-        const meId = Number(req.user?.id ?? req.session?.userId);
+        const meId = getMeId(req);
         const id = Number(req.params.friendshipId);
 
         const [rows] = await pool.query(
@@ -183,7 +231,7 @@ router.post('/:friendshipId/accept', async (req, res) => {
 // POST /api/friends/:friendshipId/decline
 router.post('/:friendshipId/decline', async (req, res) => {
     try {
-        const meId = Number(req.user?.id ?? req.session?.userId);
+        const meId = getMeId(req);
         const id = Number(req.params.friendshipId);
 
         const [rows] = await pool.query(

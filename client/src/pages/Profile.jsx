@@ -143,9 +143,12 @@ export default function Profile({
         setVouchesCount(typeof savedMeta.vouchesCount === 'number' ? savedMeta.vouchesCount : 0);
         setVouched(typeof savedMeta.vouched === 'boolean' ? savedMeta.vouched : false);
 
-        if (!isOwnProfile && targetUser.id) {
+        if (!isOwnProfile && (targetUser.id || targetUser.username)) {
+            const statusUrl = targetUser.id
+                ? `/friends/status/${targetUser.id}`
+                : `/friends/status/by-username/${encodeURIComponent(targetUser.username)}`;
             api
-                .get(`/friends/status/${targetUser.id}`)
+                .get(statusUrl)
                 .then((res) => {
                     setFriendStatus(res.status || 'none');
                     setFriendshipId(res.friendshipId || null);
@@ -261,12 +264,16 @@ export default function Profile({
         setTimeout(() => setPingSent(false), 2500);
     };
 
+    const hasFriendTarget = Boolean(profile?.id || profile?.username);
+
     const handleAddFriend = async () => {
-        if (!profile?.id || friendBusy) return;
+        if (!hasFriendTarget || friendBusy) return;
         setFriendBusy(true);
         setNote('');
         try {
-            const res = await api.post(`/friends/request/${profile.id}`);
+            const res = profile?.id
+                ? await api.post(`/friends/request/${profile.id}`)
+                : await api.post('/friends/request', { username: profile.username });
             setFriendStatus(res.status || 'outgoing_pending');
             setFriendshipId(res.friendshipId || null);
             setNote(res.status === 'friends' ? 'You are now friends!' : 'Friend request sent.');
@@ -308,7 +315,7 @@ export default function Profile({
     };
 
     const handleMessageUser = () => {
-        if (!profile?.id || friendStatus !== 'friends') return;
+        if (!hasFriendTarget || friendStatus !== 'friends') return;
         navigate('/chats', { state: { chatWithUser: profile } });
     };
 
@@ -332,7 +339,6 @@ export default function Profile({
                 )}
             </div>
 
-            {/* Student ID Header Card */}
             <article className="card" style={{ marginBottom: 18 }}>
                 <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
                     <div style={{ position: 'relative' }}>
@@ -392,7 +398,6 @@ export default function Profile({
                             </span>
                         </div>
 
-                        {/* Live Campus Status Pill */}
                         <div className="row" style={{ marginTop: 12, gap: 8 }}>
                             <span className="tag" style={{ background: 'var(--lime)', fontSize: 12, padding: '4px 10px' }}>
                                 {status}
@@ -443,23 +448,22 @@ export default function Profile({
                             </div>
                         )}
 
-                        {/* Quick Action Buttons */}
                         <div className="row" style={{ marginTop: 14, gap: 10, flexWrap: 'wrap' }}>
-                            {!isOwnProfile && profile?.id && friendStatus === 'none' && (
+                            {!isOwnProfile && hasFriendTarget && friendStatus === 'none' && (
                                 <button type="button" className="btn" onClick={handleAddFriend} disabled={friendBusy}>
                                     <UserPlus size={16} />
                                     <span style={{ marginLeft: 6 }}>Add Friend</span>
                                 </button>
                             )}
 
-                            {!isOwnProfile && profile?.id && friendStatus === 'outgoing_pending' && (
+                            {!isOwnProfile && hasFriendTarget && friendStatus === 'outgoing_pending' && (
                                 <button type="button" className="btn btn-ghost" disabled>
                                     <Clock size={16} />
                                     <span style={{ marginLeft: 6 }}>Request Sent</span>
                                 </button>
                             )}
 
-                            {!isOwnProfile && profile?.id && friendStatus === 'incoming_pending' && (
+                            {!isOwnProfile && hasFriendTarget && friendStatus === 'incoming_pending' && (
                                 <>
                                     <button type="button" className="btn" onClick={handleAcceptRequest} disabled={friendBusy}>
                                         <Check size={16} />
@@ -472,7 +476,7 @@ export default function Profile({
                                 </>
                             )}
 
-                            {!isOwnProfile && profile?.id && friendStatus === 'friends' && (
+                            {!isOwnProfile && hasFriendTarget && friendStatus === 'friends' && (
                                 <>
                                     <span className="tag" style={{ background: 'var(--lime)', padding: '6px 10px' }}>
                                         <UserCheck size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} />
@@ -504,7 +508,6 @@ export default function Profile({
                 </div>
             </article>
 
-            {/* 3-Card Campus Rep & Activity Strip */}
             <div
                 style={{
                     display: 'grid',
@@ -549,7 +552,6 @@ export default function Profile({
                 </div>
             </div>
 
-            {/* Pinned Spotlight Card */}
             <article className="card" style={{ marginBottom: 18 }}>
                 <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
                     <span className="tag" style={{ background: 'var(--yellow)' }}>
@@ -589,7 +591,6 @@ export default function Profile({
                 </p>
             )}
 
-            {/* Recent Posts List */}
             <h2 style={{ fontSize: 18, marginBottom: 12 }}>
                 <MessageSquare size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
                 Recent Posts
