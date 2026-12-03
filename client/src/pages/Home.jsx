@@ -48,13 +48,13 @@ function Composer({ onPosted, user }) {
         </div>
 
         <div className="composer-body">
-          <div className="composer-username">{displayName}</div>
+          <div className="composer-username">@{displayName}</div>
 
           <textarea
             className="composer-textarea"
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            placeholder={type === 'poll' ? 'Ask a poll question...' : "What's on your mind?"}
+            placeholder={type === 'poll' ? 'Ask a poll question...' : 'Share something with the campus...'}
             maxLength={2000}
             rows={2}
           />
@@ -123,6 +123,44 @@ function Composer({ onPosted, user }) {
   );
 }
 
+function CampusWidgets({ postCount }) {
+  const pulseLevel = postCount > 5 ? 'High Energy' : 'Active Commons';
+
+  return (
+    <aside className="widgets-column" aria-label="Campus highlights">
+      <div className="card">
+        <h3>Upcoming Campus Events</h3>
+        <div className="event-list">
+          <div className="event-item">
+            <div className="event-title">Tech & Career Fair</div>
+            <div className="event-meta">Main Auditorium · 2:00 PM</div>
+            <div className="event-tag">#CAREER-FAIR</div>
+          </div>
+          <div className="event-item">
+            <div className="event-title">Coffee with Faculty</div>
+            <div className="event-meta">Student Commons · 4:30 PM</div>
+            <div className="event-tag">#NETWORKING</div>
+          </div>
+          <div className="event-item">
+            <div className="event-title">Hackathon Kickoff</div>
+            <div className="event-meta">Innovation Lab · Friday</div>
+            <div className="event-tag">#CAMPUS-BUILD</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Live Campus Pulse</h3>
+        <div className="pulse-track" role="img" aria-label={`Campus activity level: ${pulseLevel}`}>
+          <div className="pulse-fill" />
+          <div className="pulse-needle" />
+        </div>
+        <p className="pulse-status">{pulseLevel} · {postCount} active threads</p>
+      </div>
+    </aside>
+  );
+}
+
 export default function Home() {
   const { user } = useAuth();
   const [posts, setPosts] = useState([]);
@@ -141,24 +179,28 @@ export default function Home() {
   }, []);
 
   return (
-    <>
-      <h1>Home</h1>
-      <Composer onPosted={() => load()} user={user} />
-      {loading && <div className="card skeleton" />}
-      {!loading && posts.length === 0 && (
-        <div className="card empty">
-          <h3>It's quiet here</h3>
-          <p>Be the first to post something.</p>
-        </div>
-      )}
-      {posts.map((p) => (
-        <PostCard key={p.id} post={p} onChange={() => load()} />
-      ))}
-      {next && (
-        <button className="btn btn-ghost" onClick={() => load(next)}>
-          Load more
-        </button>
-      )}
-    </>
+    <div className="dashboard-grid">
+      <div className="feed-column">
+        <h1>Home</h1>
+        <Composer onPosted={() => load()} user={user} />
+        {loading && <div className="card skeleton" />}
+        {!loading && posts.length === 0 && (
+          <div className="card empty">
+            <h3>It's quiet here</h3>
+            <p>Be the first to post something.</p>
+          </div>
+        )}
+        {posts.map((p) => (
+          <PostCard key={p.id} post={p} onChange={() => load()} />
+        ))}
+        {next && (
+          <button className="btn btn-ghost" onClick={() => load(next)}>
+            Load more
+          </button>
+        )}
+      </div>
+
+      <CampusWidgets postCount={posts.length} />
+    </div>
   );
 }
