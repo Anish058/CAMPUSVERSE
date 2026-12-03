@@ -47,7 +47,15 @@ export default function PostCard({ post, onChange }) {
   return (
     <article className="card post">
       <header>
-        <div className={'avatar' + (post.anonymous ? ' anon' : '')} aria-hidden>{post.anonymous ? <EyeOff size={18} /> : post.author.name[0]}</div>
+        <div className={'avatar' + (post.anonymous ? ' anon' : '')} aria-hidden>
+          {post.anonymous ? (
+            <EyeOff size={18} />
+          ) : post.author.avatarUrl ? (
+            <img src={post.author.avatarUrl} alt={post.author.name} />
+          ) : (
+            post.author.name[0]
+          )}
+        </div>
         <div><strong>{post.author.name}</strong>
           <div className="muted small">{post.author.username ? '@' + post.author.username + ' · ' : 'Anonymous · '}{new Date(post.createdAt).toLocaleString()}{post.edited && ' · edited'}</div></div>
         {post.type !== 'text' && <span className="tag">{post.type}</span>}
@@ -77,12 +85,23 @@ export default function PostCard({ post, onChange }) {
         <button className="act" onClick={toggle}><MessageCircle size={18} />{post.comments}</button>
         <span className="grow" />
         {post.mine ? <button className="act" onClick={remove} aria-label="Delete post"><Trash2 size={18} /></button>
-                   : <button className="act" onClick={report} aria-label="Report post"><Flag size={18} /></button>}
+          : <button className="act" onClick={report} aria-label="Report post"><Flag size={18} /></button>}
       </footer>
       {note && <p className="muted small">{note}</p>}
       {open && (
         <div className="comments">
-          {comments.map((c) => <p key={c.id}><strong>{c.author.name}</strong> {c.content}</p>)}
+          {comments.map((c) => (
+            <div key={c.id} className="row" style={{ margin: '8px 0', alignItems: 'center' }}>
+              <div className="avatar" style={{ width: 28, height: 28, fontSize: 12, borderRadius: 8 }} aria-hidden>
+                {c.author.avatarUrl ? (
+                  <img src={c.author.avatarUrl} alt={c.author.name} />
+                ) : (
+                  c.author.name[0]
+                )}
+              </div>
+              <p style={{ margin: 0, flex: 1 }}><strong>{c.author.name}</strong> {c.content}</p>
+            </div>
+          ))}
           <form onSubmit={send} className="row">
             <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment" maxLength={1000} />
             <label className="check"><input type="checkbox" checked={anon} onChange={(e) => setAnon(e.target.checked)} />Anonymous</label>

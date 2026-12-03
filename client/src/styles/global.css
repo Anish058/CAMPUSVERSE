@@ -736,6 +736,12 @@ label select {
     padding: 6px 14px;
   }
 
+  .avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
   .composer-footer,
   .composer-note {
     padding-left: 0;

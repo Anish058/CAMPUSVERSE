@@ -17,7 +17,7 @@ function Composer({ onPosted, user }) {
   const addOption = () => setOptions((opts) => (opts.length < 4 ? [...opts, ''] : opts));
   const removeOption = (idx) => setOptions((opts) => (opts.length > 2 ? opts.filter((_, i) => i !== idx) : opts));
 
-  const displayName = anonymous ? 'Anonymous' : (user?.name || user?.username || 'Student');
+  const displayName = anonymous ? 'Anonymous' : (user?.fullName || user?.username || 'Student');
   const avatarLetter = anonymous ? '?' : displayName.charAt(0).toUpperCase();
 
   const submit = async (e) => {
@@ -40,8 +40,8 @@ function Composer({ onPosted, user }) {
     <form className="card composer" onSubmit={submit}>
       <div className="composer-top">
         <div className={`composer-avatar ${anonymous ? 'is-anon' : ''}`}>
-          {!anonymous && user?.avatar ? (
-            <img src={user.avatar} alt={displayName} />
+          {!anonymous && user?.avatarUrl ? (
+            <img src={user.avatarUrl} alt={displayName} />
           ) : (
             avatarLetter
           )}

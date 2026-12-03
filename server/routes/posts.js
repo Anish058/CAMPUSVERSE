@@ -29,19 +29,21 @@ async function getPollOptions(postIds) {
   return byPost;
 }
 
-// The ONLY place an author becomes public: anonymous rows never expose name, username or id.
+// The ONLY place an author becomes public: anonymous rows never expose name, username, avatar or id.
 const shape = (r, me) => ({
   id: r.id, type: r.type, content: r.content, createdAt: r.created_at, edited: !!r.edited_at,
   likes: r.likes, comments: r.comments, liked: !!r.liked, anonymous: !!r.is_anonymous,
   mine: r.author_id === me,
-  author: r.is_anonymous ? { name: r.alias || 'Anonymous', username: null } : { name: r.full_name, username: r.username },
+  author: r.is_anonymous
+    ? { name: r.alias || 'Anonymous', username: null, avatarUrl: null }
+    : { name: r.full_name, username: r.username, avatarUrl: r.avatar_url || null },
 });
 
 router.get('/', async (req, res, next) => {
   try {
     const before = Number(req.query.before) || 2147483647;
     const [rows] = await pool.query(
-      `SELECT p.*, u.full_name, u.username, a.alias,
+      `SELECT p.*, u.full_name, u.username, u.avatar_url, a.alias,
         (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id) likes,
         (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.is_deleted = 0) comments,
         EXISTS(SELECT 1 FROM reactions r WHERE r.post_id = p.id AND r.user_id = ?) liked
@@ -100,7 +102,7 @@ router.post('/', async (req, res, next) => {
       await conn.commit();
       res.status(201).json({ id: r.insertId });
     } catch (e) {
-      await conn.rollback().catch(() => {});
+      await conn.rollback().catch(() => { });
       throw e;
     } finally {
       conn.release();
@@ -157,11 +159,19 @@ router.post('/:id/like', async (req, res, next) => {
 router.get('/:id/comments', async (req, res, next) => {
   try {
     const [rows] = await pool.query(
-      `SELECT c.*, u.full_name, u.username, a.alias FROM comments c JOIN users u ON u.id = c.author_id
+      `SELECT c.*, u.full_name, u.username, u.avatar_url, a.alias FROM comments c JOIN users u ON u.id = c.author_id
        LEFT JOIN anonymous_aliases a ON a.post_id = c.post_id AND a.user_id = c.author_id
        WHERE c.post_id = ? AND c.is_deleted = 0 ORDER BY c.id`, [req.params.id]);
-    res.json({ comments: rows.map((r) => ({ id: r.id, content: r.content, createdAt: r.created_at,
-      author: r.is_anonymous ? { name: r.alias || 'Anonymous', username: null } : { name: r.full_name, username: r.username } })) });
+    res.json({
+      comments: rows.map((r) => ({
+        id: r.id,
+        content: r.content,
+        createdAt: r.created_at,
+        author: r.is_anonymous
+          ? { name: r.alias || 'Anonymous', username: null, avatarUrl: null }
+          : { name: r.full_name, username: r.username, avatarUrl: r.avatar_url || null }
+      }))
+    });
   } catch (e) { next(e); }
 });
 
