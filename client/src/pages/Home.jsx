@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import PostCard from '../components/feed/PostCard.jsx';
 
 function Composer({ onPosted, user }) {
@@ -16,8 +17,7 @@ function Composer({ onPosted, user }) {
   const addOption = () => setOptions((opts) => (opts.length < 4 ? [...opts, ''] : opts));
   const removeOption = (idx) => setOptions((opts) => (opts.length > 2 ? opts.filter((_, i) => i !== idx) : opts));
 
-  // Display user info or switch to Anonymous when checked
-  const displayName = anonymous ? 'Anonymous' : (user?.username || user?.name || 'iwsugal');
+  const displayName = anonymous ? 'Anonymous' : (user?.name || user?.username || 'Student');
   const avatarLetter = anonymous ? '?' : displayName.charAt(0).toUpperCase();
 
   const submit = async (e) => {
@@ -39,7 +39,6 @@ function Composer({ onPosted, user }) {
   return (
     <form className="card composer" onSubmit={submit}>
       <div className="composer-top">
-        {/* Left Avatar */}
         <div className={`composer-avatar ${anonymous ? 'is-anon' : ''}`}>
           {!anonymous && user?.avatar ? (
             <img src={user.avatar} alt={displayName} />
@@ -48,7 +47,6 @@ function Composer({ onPosted, user }) {
           )}
         </div>
 
-        {/* Right Column: Username + Borderless Input + Poll Options */}
         <div className="composer-body">
           <div className="composer-username">{displayName}</div>
 
@@ -94,7 +92,6 @@ function Composer({ onPosted, user }) {
         </div>
       </div>
 
-      {/* Bottom Toolbar aligned under the text column */}
       <div className="row composer-footer">
         <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Post type">
           <option value="text">Post</option>
@@ -127,17 +124,15 @@ function Composer({ onPosted, user }) {
 }
 
 export default function Home() {
+  const { user } = useAuth();
   const [posts, setPosts] = useState([]);
   const [next, setNext] = useState(null);
   const [loading, setLoading] = useState(true);
-  // Optional: If your /posts endpoint or auth state returns the current user, pass it here
-  const [currentUser, setCurrentUser] = useState(null);
 
   const load = async (before) => {
     const d = await api.get('/posts' + (before ? `?before=${before}` : ''));
     setPosts((p) => (before ? [...p, ...d.posts] : d.posts));
     setNext(d.next);
-    if (d.user) setCurrentUser(d.user);
     setLoading(false);
   };
 
@@ -148,7 +143,7 @@ export default function Home() {
   return (
     <>
       <h1>Home</h1>
-      <Composer onPosted={() => load()} user={currentUser} />
+      <Composer onPosted={() => load()} user={user} />
       {loading && <div className="card skeleton" />}
       {!loading && posts.length === 0 && (
         <div className="card empty">
