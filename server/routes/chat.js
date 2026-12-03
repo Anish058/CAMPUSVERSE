@@ -1,7 +1,8 @@
-import { Router } from 'express';
-import { pool } from '../db.js';
-import { areUsersFriends } from './friends.js';
+const { Router } = require('express');
+const pool = require('../config/db');
+const friendsRouter = require('./friends');
 
+const { areUsersFriends } = friendsRouter;
 const router = Router();
 
 function normalizePair(a, b) {
@@ -13,7 +14,7 @@ function normalizePair(a, b) {
 // GET /api/chats
 router.get('/', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
 
         const [rows] = await pool.query(
             `
@@ -68,7 +69,7 @@ router.get('/', async (req, res) => {
 // POST /api/chats/with/:userId - only allowed if accepted friends
 router.post('/with/:userId', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
         const otherId = Number(req.params.userId);
 
         if (!otherId || Number.isNaN(otherId) || otherId === meId) {
@@ -134,7 +135,7 @@ router.post('/with/:userId', async (req, res) => {
 // GET /api/chats/:conversationId/messages
 router.get('/:conversationId/messages', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
         const convId = Number(req.params.conversationId);
 
         const [convRows] = await pool.query(
@@ -192,7 +193,7 @@ router.get('/:conversationId/messages', async (req, res) => {
 // POST /api/chats/:conversationId/messages - only allowed if accepted friends
 router.post('/:conversationId/messages', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
         const convId = Number(req.params.conversationId);
         const body = String(req.body?.body || '').trim();
 
@@ -268,4 +269,4 @@ router.post('/:conversationId/messages', async (req, res) => {
     }
 });
 
-export default router;
+module.exports = router;

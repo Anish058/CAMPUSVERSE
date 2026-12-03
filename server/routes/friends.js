@@ -1,9 +1,9 @@
-import { Router } from 'express';
-import { pool } from '../db.js';
+const { Router } = require('express');
+const pool = require('../config/db');
 
 const router = Router();
 
-export async function areUsersFriends(userA, userB) {
+async function areUsersFriends(userA, userB) {
     const a = Number(userA);
     const b = Number(userB);
     if (!a || !b || a === b) return false;
@@ -18,7 +18,7 @@ export async function areUsersFriends(userA, userB) {
 // GET /api/friends/status/:otherUserId
 router.get('/status/:otherUserId', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
         const otherId = Number(req.params.otherUserId);
         if (!otherId || otherId === meId) {
             return res.json({ status: 'self', friendshipId: null });
@@ -54,7 +54,7 @@ router.get('/status/:otherUserId', async (req, res) => {
 // GET /api/friends - incoming requests + accepted friends
 router.get('/', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
 
         const [incomingRows] = await pool.query(
             `
@@ -111,7 +111,7 @@ router.get('/', async (req, res) => {
 // POST /api/friends/request/:targetUserId
 router.post('/request/:targetUserId', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
         const targetId = Number(req.params.targetUserId);
         if (!targetId || targetId === meId) {
             return res.status(400).json({ message: 'Invalid target user.' });
@@ -160,7 +160,7 @@ router.post('/request/:targetUserId', async (req, res) => {
 // POST /api/friends/:friendshipId/accept
 router.post('/:friendshipId/accept', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
         const id = Number(req.params.friendshipId);
 
         const [rows] = await pool.query(
@@ -183,7 +183,7 @@ router.post('/:friendshipId/accept', async (req, res) => {
 // POST /api/friends/:friendshipId/decline
 router.post('/:friendshipId/decline', async (req, res) => {
     try {
-        const meId = Number(req.user.id);
+        const meId = Number(req.user?.id ?? req.session?.userId);
         const id = Number(req.params.friendshipId);
 
         const [rows] = await pool.query(
@@ -203,4 +203,5 @@ router.post('/:friendshipId/decline', async (req, res) => {
     }
 });
 
-export default router;
+router.areUsersFriends = areUsersFriends;
+module.exports = router;
