@@ -418,6 +418,8 @@ label select {
 .composer-avatar {
   width: 42px;
   height: 42px;
+  min-width: 42px;
+  min-height: 42px;
   border-radius: 12px;
   background: var(--brand);
   color: #fff;
@@ -428,13 +430,19 @@ label select {
   font-size: 16px;
   flex: none;
   overflow: hidden;
+  padding: 0;
   transition: background 0.15s ease;
 }
 
+.avatar img,
 .composer-avatar img {
+  display: block;
   width: 100%;
   height: 100%;
+  max-width: none;
   object-fit: cover;
+  object-position: center;
+  transform: none;
 }
 
 .avatar.anon,
@@ -734,36 +742,6 @@ label select {
     gap: 2px;
     font-size: 12px;
     padding: 6px 14px;
-  }
-
-  .avatar img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  /* Keep post & composer avatars framed identically without zoom/crop */
-  .avatar,
-  .composer-avatar {
-    width: 42px;
-    height: 42px;
-    min-width: 42px;
-    min-height: 42px;
-    border-radius: 12px;
-    overflow: hidden;
-    flex-shrink: 0;
-    padding: 0;
-  }
-
-  .avatar img,
-  .composer-avatar img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    object-fit: cover;
-    object-position: center;
-    transform: none;
   }
 
   .composer-footer,
