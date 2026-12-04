@@ -1,6 +1,12 @@
 # CampusVerse
 Your campus. Your people. Your world. A private student network for ISMT College.
 
+## Download Desktop App
+* **Windows (10 / 11):** [Download CampusVerse.Setup.1.0.0.exe](https://github.com/sugal-darlami/CAMPUSVERSE/releases)
+* **macOS (Apple Silicon):** [Download CampusVerse-1.0.0-arm64.dmg](https://github.com/sugal-darlami/CAMPUSVERSE/releases)
+
+
+
 ## What works in this first version
 Registration, admin-approval verification, login/logout (server sessions, bcrypt, HTTP-only cookie),
 home feed with pagination, posts, edit/delete, likes, comments, anonymous posts and comments
