@@ -2,7 +2,7 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
 import AppShell from './components/layout/AppShell.jsx';
-import SmoothScroll from './components/layout/SmoothScroll.jsx';
+import SmoothScroll from './components/SmoothScroll.jsx';
 
 import Landing from './pages/Landing.jsx';
 import { Login, Register, Pending } from './pages/Auth.jsx';
